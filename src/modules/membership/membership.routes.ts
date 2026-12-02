@@ -6,6 +6,8 @@ import {
   UpdateMembershipSchema,
   DeleteMembershipRequestSchema,
   ListMembershipsSchema,
+  SendExpirationNoticeRequestSchema,
+  SendBatchExpirationNoticesSchema,
 } from './membership.schemas.js';
 import { membershipPaymentRouter } from '../payment/payment.routes.js';
 import {
@@ -16,6 +18,8 @@ import {
   create,
   update,
   remove,
+  sendExpirationNotice,
+  sendBatchExpirationNotices,
 } from './membership.controller.js';
 import { validate } from '../../middlewares/validate.middleware.js';
 import { authenticate } from '../../middlewares/authentication.middleware.js';
@@ -44,6 +48,18 @@ membershipRouter.get(
   authorize(UserRole.ADMIN),
   validate(GetMembershipByIdRequestSchema),
   findOne,
+);
+membershipRouter.post(
+  '/send-batch-expiration-notices',
+  authorize(UserRole.ADMIN),
+  validate(SendBatchExpirationNoticesSchema),
+  sendBatchExpirationNotices,
+);
+membershipRouter.post(
+  '/:id/send-expiration-notice',
+  authorize(UserRole.ADMIN),
+  validate(SendExpirationNoticeRequestSchema),
+  sendExpirationNotice,
 );
 membershipRouter.post(
   '/',

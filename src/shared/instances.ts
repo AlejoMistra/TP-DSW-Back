@@ -26,6 +26,9 @@ import { UserService } from '../modules/user/user.service.js';
 import { AuthRepository } from '../modules/auth/auth.repository.js';
 import { AuthService } from '../modules/auth/auth.service.js';
 import { AuthController } from '../modules/auth/auth.controller.js';
+import { EmailService } from '../services/email/email.service.js';
+
+export const emailService = new EmailService();
 
 // Users
 export const userRepository = new UserRepository();
@@ -95,6 +98,7 @@ export const membershipService = new MembershipService(
   membershipRepository,
   membershipPlanRepository,
   memberRepository,
+  emailService,
 );
 
 // Payment

@@ -18,3 +18,11 @@ export const JWT_SECRET =
 export const DEFAULT_MEMBER_PASSWORD = 'member123';
 export const DEFAULT_INSTRUCTOR_PASSWORD = 'instructor123';
 export const PRE_AUTH_ROLE = 'PRE_AUTH';
+
+/**
+ * Parámetros para notificaciones de vencimiento de membresías.
+ */
+export const EXPIRATION_NOTICE_DEFAULT_DAYS = 5;
+export const EXPIRATION_NOTICE_COOLDOWN_HOURS = 48;
+export const EXPIRATION_NOTICE_COOLDOWN_MS =
+  EXPIRATION_NOTICE_COOLDOWN_HOURS * 60 * 60 * 1000;

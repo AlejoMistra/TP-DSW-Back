@@ -39,6 +39,10 @@ const availableEndpoints = {
   '/api/memberships/member/:memberId': 'GET: Obtener membresía por socio',
   '/api/memberships/:id':
     'GET: Obtener una membresía | PATCH: Actualizar membresía | DELETE: Eliminar membresía',
+  '/api/memberships/:id/send-expiration-notice':
+    'POST: Enviar recordatorio de vencimiento individual',
+  '/api/memberships/send-batch-expiration-notices':
+    'POST: Enviar recordatorios de vencimiento en lote',
   '/api/memberships/:membershipId/payments':
     'GET: Obtener pagos de una membresía | POST: Registrar pago en una membresía',
   '/api/membership-plans':

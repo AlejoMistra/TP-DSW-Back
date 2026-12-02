@@ -4,12 +4,19 @@ import type {
 } from './membership.schemas.js';
 import { prisma } from '../../lib/prisma.js';
 import type {
+  Member,
   Membership,
-  MembershipStatus,
+  MembershipPlan,
   Prisma,
+  User,
 } from '../../generated/prisma/client.js';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
+
+export type MembershipWithDetails = Membership & {
+  member: Member & { user: User };
+  membershipPlan: MembershipPlan;
+};
 
 import { getPaginationParams } from '../../shared/pagination.js';
 
@@ -39,6 +46,93 @@ export class MembershipRepository {
   async getById(id: number): Promise<Membership | null> {
     return prisma.membership.findFirst({
       where: { id, deletedAt: null },
+    });
+  }
+
+  async getByIdWithDetails(id: number): Promise<MembershipWithDetails | null> {
+    return prisma.membership.findFirst({
+      where: { id, deletedAt: null },
+      include: {
+        member: {
+          include: {
+            user: true,
+          },
+        },
+        membershipPlan: true,
+      },
+    });
+  }
+
+  async findExpiringBetween(
+    fromDate: Date,
+    toDate: Date,
+  ): Promise<MembershipWithDetails[]> {
+    return prisma.membership.findMany({
+      where: {
+        deletedAt: null,
+        status: 'ACTIVE',
+        endDate: {
+          gte: fromDate,
+          lte: toDate,
+        },
+        member: {
+          deletedAt: null,
+          status: 'ACTIVE',
+          user: {
+            deletedAt: null,
+          },
+        },
+      },
+      include: {
+        member: {
+          include: {
+            user: true,
+          },
+        },
+        membershipPlan: true,
+      },
+      orderBy: {
+        endDate: 'asc',
+      },
+    });
+  }
+
+  async findEligibleByMemberIds(
+    memberIds: number[],
+  ): Promise<MembershipWithDetails[]> {
+    if (memberIds.length === 0) return [];
+
+    return prisma.membership.findMany({
+      where: {
+        deletedAt: null,
+        memberId: { in: memberIds },
+        status: { not: 'CANCELLED' },
+        member: {
+          deletedAt: null,
+          status: 'ACTIVE',
+          user: {
+            deletedAt: null,
+          },
+        },
+      },
+      include: {
+        member: {
+          include: {
+            user: true,
+          },
+        },
+        membershipPlan: true,
+      },
+      orderBy: {
+        endDate: 'asc',
+      },
+    });
+  }
+
+  async updateLastNoticeSentAt(id: number, date: Date | null): Promise<void> {
+    await prisma.membership.update({
+      where: { id },
+      data: { lastExpirationNoticeSentAt: date },
     });
   }
 
@@ -86,7 +180,10 @@ export class MembershipRepository {
 
   async update(
     id: number,
-    membership: UpdateMembershipInput & { deletedAt?: Date | null },
+    membership: UpdateMembershipInput & {
+      deletedAt?: Date | null;
+      lastExpirationNoticeSentAt?: Date | null;
+    },
     db: DbClient = prisma,
   ): Promise<Membership> {
     const data: Prisma.MembershipUpdateInput = {};
@@ -109,21 +206,13 @@ export class MembershipRepository {
     if ('deletedAt' in membership) {
       data.deletedAt = membership.deletedAt;
     }
+    if ('lastExpirationNoticeSentAt' in membership) {
+      data.lastExpirationNoticeSentAt = membership.lastExpirationNoticeSentAt;
+    }
 
     return db.membership.update({
       where: { id },
       data,
-    });
-  }
-
-  async updateEndDate(
-    id: number,
-    endDate: Date,
-    status?: MembershipStatus,
-  ): Promise<Membership> {
-    return prisma.membership.update({
-      where: { id },
-      data: { endDate, status },
     });
   }
 

@@ -368,6 +368,7 @@ export class MemberService {
           endDate,
           status: 'ACTIVE',
           deletedAt: null,
+          lastExpirationNoticeSentAt: null,
         },
         tx,
       );
@@ -488,7 +489,13 @@ export class MemberService {
 
         await this.membershipRepository.update(
           membership.id,
-          { membershipPlanId, startDate, endDate, status: 'ACTIVE' },
+          {
+            membershipPlanId,
+            startDate,
+            endDate,
+            status: 'ACTIVE',
+            lastExpirationNoticeSentAt: null,
+          },
           tx,
         );
 

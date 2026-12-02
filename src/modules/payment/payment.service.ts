@@ -58,12 +58,12 @@ export class PaymentService {
 
     const newPayment = await this.repository.create(input);
 
-    // Actualizar endDate y status de la membresía con el período del pago reciente.
-    await this.membershipRepository.updateEndDate(
-      newPayment.membershipId,
-      newPayment.periodEnd,
-      'ACTIVE',
-    );
+    // Actualizar endDate, status y limpiar aviso de vencimiento previo de la membresía.
+    await this.membershipRepository.update(newPayment.membershipId, {
+      endDate: newPayment.periodEnd,
+      status: 'ACTIVE',
+      lastExpirationNoticeSentAt: null,
+    });
 
     return this.toResponse(newPayment);
   }
@@ -90,11 +90,11 @@ export class PaymentService {
       input.membershipId !== existingPayment.membershipId;
 
     if (periodEndChanged || membershipChanged) {
-      await this.membershipRepository.updateEndDate(
-        updatedPayment.membershipId,
-        updatedPayment.periodEnd,
-        'ACTIVE',
-      );
+      await this.membershipRepository.update(updatedPayment.membershipId, {
+        endDate: updatedPayment.periodEnd,
+        status: 'ACTIVE',
+        lastExpirationNoticeSentAt: null,
+      });
     }
 
     return this.toResponse(updatedPayment);

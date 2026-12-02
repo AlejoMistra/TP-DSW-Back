@@ -60,7 +60,6 @@ describe('MemberService', () => {
       getByUserId: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
-      updateEndDate: vi.fn(),
       delete: vi.fn(),
     };
 
