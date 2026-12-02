@@ -208,6 +208,16 @@ export class MembershipService {
     return membership.status === 'EXPIRED' || membership.endDate < startOfToday;
   }
 
+  private isWithinExpirationNoticeWindow(
+    membership: Pick<Membership, 'status' | 'endDate'>,
+    daysAhead = EXPIRATION_NOTICE_DEFAULT_DAYS,
+    now = new Date(),
+  ): boolean {
+    if (membership.status === 'EXPIRED') return true;
+    const { toDate } = this.getExpiringWindow(daysAhead, now);
+    return membership.endDate <= toDate;
+  }
+
   private buildNoticeEmailPayload(
     membership: MembershipWithDetails,
     now = new Date(),
@@ -256,6 +266,12 @@ export class MembershipService {
     }
 
     const now = new Date();
+    if (!this.isWithinExpirationNoticeWindow(membership, EXPIRATION_NOTICE_DEFAULT_DAYS, now)) {
+      throw new BadRequestError(
+        'Solo se puede enviar recordatorio cuando la membresía vence en los próximos 5 días o ya se encuentra vencida',
+      );
+    }
+
     if (this.isWithinNoticeCooldown(membership.lastExpirationNoticeSentAt, now)) {
       throw new ConflictError(
         'Ya se envió un recordatorio a este socio en las últimas 48 horas',
@@ -285,13 +301,10 @@ export class MembershipService {
     const isManualSelection = Boolean(memberIds && memberIds.length > 0);
     const uniqueMemberIds = isManualSelection ? [...new Set(memberIds)] : [];
 
-    let candidates: MembershipWithDetails[];
-    if (isManualSelection) {
-      candidates = await this.repository.findEligibleByMemberIds(uniqueMemberIds);
-    } else {
-      const { fromDate, toDate } = this.getExpiringWindow(daysAhead);
-      candidates = await this.repository.findExpiringBetween(fromDate, toDate);
-    }
+    const { fromDate, toDate } = this.getExpiringWindow(daysAhead);
+    const candidates = isManualSelection
+      ? await this.repository.findEligibleByMemberIds(uniqueMemberIds, toDate)
+      : await this.repository.findExpiringBetween(fromDate, toDate);
 
     let ineligible = isManualSelection
       ? Math.max(0, uniqueMemberIds.length - candidates.length)

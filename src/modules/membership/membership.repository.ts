@@ -99,6 +99,7 @@ export class MembershipRepository {
 
   async findEligibleByMemberIds(
     memberIds: number[],
+    maxEndDate: Date,
   ): Promise<MembershipWithDetails[]> {
     if (memberIds.length === 0) return [];
 
@@ -107,6 +108,10 @@ export class MembershipRepository {
         deletedAt: null,
         memberId: { in: memberIds },
         status: { not: 'CANCELLED' },
+        OR: [
+          { status: 'EXPIRED' },
+          { endDate: { lte: maxEndDate } },
+        ],
         member: {
           deletedAt: null,
           status: 'ACTIVE',

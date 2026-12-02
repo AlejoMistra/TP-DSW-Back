@@ -194,6 +194,19 @@ describe('MembershipService - Expiration Notices', () => {
       expect(emailService.sendMembershipExpirationNotice).not.toHaveBeenCalled();
     });
 
+    it('throws BadRequestError when membership expires in more than 5 days', async () => {
+      const farFutureDate = new Date();
+      farFutureDate.setDate(farFutureDate.getDate() + 10);
+      repository.getByIdWithDetails.mockResolvedValue(
+        makeMembershipDetails({ endDate: farFutureDate }),
+      );
+
+      await expect(service.sendExpirationNotice(1)).rejects.toThrow(
+        BadRequestError,
+      );
+      expect(emailService.sendMembershipExpirationNotice).not.toHaveBeenCalled();
+    });
+
     it('allows resending when last notice was sent 48+ hours ago', async () => {
       const oldDate = new Date(Date.now() - 49 * 60 * 60 * 1000);
       repository.getByIdWithDetails.mockResolvedValue(
@@ -263,9 +276,10 @@ describe('MembershipService - Expiration Notices', () => {
 
       const result = await service.sendBatchExpirationNotices(5, [10, 11, 12, 10]);
 
-      expect(repository.findEligibleByMemberIds).toHaveBeenCalledWith([
-        10, 11, 12,
-      ]);
+      expect(repository.findEligibleByMemberIds).toHaveBeenCalledWith(
+        [10, 11, 12],
+        expect.any(Date),
+      );
       expect(result).toEqual({
         totalFound: 2,
         sent: 1,
