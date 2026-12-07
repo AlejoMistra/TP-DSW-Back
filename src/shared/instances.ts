@@ -19,6 +19,7 @@ import { MembershipRepository } from '../modules/membership/membership.repositor
 import { MembershipService } from '../modules/membership/membership.service.js';
 import { PaymentRepository } from '../modules/payment/payment.repository.js';
 import { PaymentService } from '../modules/payment/payment.service.js';
+import { MercadoPagoService } from '../modules/payment/mercadopago.service.js';
 import { MemberRepository } from '../modules/member/member.repository.js';
 import { MemberService } from '../modules/member/member.service.js';
 import { UserRepository } from '../modules/user/user.repository.js';
@@ -98,10 +99,14 @@ export const membershipService = new MembershipService(
 );
 
 // Payment
+export const mercadoPagoService = new MercadoPagoService();
 export const paymentRepository = new PaymentRepository();
 export const paymentService = new PaymentService(
   paymentRepository,
   membershipRepository,
+  membershipPlanRepository,
+  memberRepository,
+  mercadoPagoService,
 );
 
 // Members Domain

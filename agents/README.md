@@ -16,7 +16,7 @@ Esta carpeta contiene la documentación viva, análisis y plan de trabajo para e
 ---
 
 ## Estado Actual de la Tarea
-- **Fase Actual:** Fase 0 (Preparación y revisión inicial completadas; listos para coordinar el inicio de la Fase 0/1).
+- **Fase Actual:** Fase 3 completada con éxito. Listos para iniciar Fase 4 (Webhook de Mercado Pago e Idempotencia).
 - **Branch Git:** `64-featureintegración-mercado-pago`
 - **Ambiente de desarrollo:** Node.js v24+, TypeScript 6, Express 5, Prisma 7 con MariaDB.
 

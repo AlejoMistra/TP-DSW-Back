@@ -53,6 +53,7 @@ const availableEndpoints = {
     'GET: Obtener plan | PATCH: Actualizar plan | DELETE: Eliminar plan',
   '/api/payments': 'GET: Obtener todos los pagos | POST: Registrar pago',
   '/api/payments/me': 'GET: Obtener pagos del socio autenticado',
+  '/api/payments/checkout-order': 'POST: Iniciar orden de Checkout Pro en Mercado Pago',
   '/api/payments/:id':
     'GET: Obtener un pago | PATCH: Actualizar pago | DELETE: Eliminar pago',
   '/api/instructors':

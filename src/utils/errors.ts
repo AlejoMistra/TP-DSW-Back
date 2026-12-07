@@ -38,3 +38,9 @@ export class BadRequestError extends AppError {
     super(message, 400, 'BAD_REQUEST');
   }
 }
+
+export class InternalServerError extends AppError {
+  constructor(message = 'Error interno del servidor') {
+    super(message, 500, 'INTERNAL_SERVER_ERROR');
+  }
+}

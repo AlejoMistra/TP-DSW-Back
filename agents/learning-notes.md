@@ -65,29 +65,73 @@ Para probar Checkout Pro con Orders API no se puede pagar a uno mismo con la mis
 Un error común al empezar con pasarelas de pago es asumir que la respuesta de creación de la orden confirma que el dinero ingresó. **El proceso es asíncrono:**
 
 ```
-[Cliente] --------(1) Solicita pagar plan--------> [Backend]
-                                                        | (2) Guarda Payment PENDING
-                                                        | (3) POST /v1/orders a MP
-[Cliente] <-------(4) Recibe checkout_url <------------+
-    |
-    v (5) Redirige a MP Checkout Pro
-[Pantalla MP] ---> Usuario ingresa tarjeta de prueba y confirma
-    |
-    +----(6) Notificación Webhook (POST) ---------> [Backend]
-    |                                                    | (7) Verifica firma HMAC
-    |                                                    | (8) Consulta estado en MP
-    |                                                    | (9) Transacción DB:
-    |                                                    |     - Payment -> APPROVED
-    |                                                    |     - Membership -> ACTIVE
-    |                                                    | (10) Retorna HTTP 200
-    v
-[Cliente] <-------(11) Redirección back_urls <---------+
+[ Socio ]                   [ Tu Backend ]                   [ Mercado Pago ]
+    |                              |                                |
+    | 1. "Quiero pagar el Plan 2"  |                                |
+    |----------------------------->|                                |
+    |                              | 2. Crea Payment en BD (PENDING)|
+    |                              |    Llama a Orders API          |
+    |                              |------------------------------->|
+    |                              | 3. Devuelve checkout_url       |
+    |                              |<-------------------------------|
+    | 4. Recibe link de pago       |                                |
+    |<-----------------------------|                                |
+  (Petición HTTP 1 TERMINADA)      |                                |
+    |                              |                                |
+    | 5. Va a Mercado Pago y paga  |                                |
+    |==============================================================>|
+    |                              |                                | (Se procesa el pago)
+    |                              | 6. WEBHOOK (POST /webhook)     |
+    |                              |<===============================|
+    |                              |                                |
+    |                              | 7. Valida firma y consulta MP  |
+    |                              |------------------------------->|
+    |                              | 8. Confirma: "processed"       |
+    |                              |<-------------------------------|
+    |                              |                                |
+    |                              | 9. Actualiza BD:               |
+    |                              |    Payment -> APPROVED         |
+    |                              |    Membership -> ACTIVE        |
+    |                              |                                |
+    |                              | 10. Responde HTTP 200 OK       |
+    |                              |------------------------------->|
+    |                              |                                |
+    | 11. Redirección de regreso   |                                |
+    |<==============================================================|
+    |                              |                                |
+    | 12. GET /payments/me         |                                |
+    |----------------------------->|                                |
+    | 13. "¡Tu membresía está activa!"                              |
+    |<-----------------------------|                                |
 ```
 
 ### Principios Fundamentales del Backend para Pagos:
 1. **Idempotencia:** Un webhook puede ser reenviado múltiples veces por reintentos de red. Si recibimos 3 veces la notificación del mismo pago, la membresía debe extenderse **una sola vez**.
 2. **Referencia Externa (`external_reference`):** Es el identificador único que nuestro sistema asigna a la transacción (ej. `PAY_MEM_42_1740000000`). Se envía a Mercado Pago y regresa en cada evento para saber a qué registro interno pertenece sin ambigüedades.
 3. **No confiar en la redirección del navegador (`back_urls`):** El usuario podría cerrar la pestaña tras pagar antes de volver a nuestra web. **El único origen de verdad para impactar la base de datos es el Webhook backend-a-backend.**
+
+### Detalle del Flujo del Pago:
+
+**Momento Síncrono (Lo implementado en la Fase 3):**
+
+El socio pide el link de pago (POST /api/payments/checkout-order).
+Tu backend guarda el pago en estado PENDING, le pide la orden a Mercado Pago y le devuelve la checkoutUrl al socio.
+Fin de la petición: El backend responde y queda libre para atender a otros usuarios. No hay nada esperando en memoria.
+
+**Momento Asíncrono (Lo implementado en la Fase 4 - Webhook):**
+
+El socio está en la pantalla de Mercado Pago pagando.
+Cuando el pago se acredita con éxito, Mercado Pago le hace una petición POST a tu backend (/api/payments/webhook?data.id=ORD...).
+Tu backend:
+Verifica la firma: Se asegura de que quien llama sea realmente Mercado Pago y no un atacante inventando un pago.
+Verifica el estado real: Consulta a Mercado Pago (GET /v1/orders/{id}) para confirmar que la orden esté processed y accredited (Source of Truth).
+Aplica los cambios en tu BD: Pasa el Payment a APPROVED y activa la Membership extendiendo su fecha de fin.
+Responde con 200 OK: Le confirma a Mercado Pago "Recibí la notificación correctamente". (Si tu backend fallara o devolviera error, Mercado Pago reintentaría enviarla periódicamente).
+
+**¿Por qué este diseño es el estándar en pasarelas de pago?**
+
+A prueba de cierres de ventana: Si el usuario paga y se le apaga el celular o cierra el navegador antes de volver a tu web, su membresía se activa igual, porque la notificación viaja directamente de servidor a servidor (Mercado Pago ➔ Tu Backend).
+Soporta pagos diferidos: Si el usuario elige pagar en efectivo (Rapipago o Pago Fácil) 24 horas después, el Webhook llegará al día siguiente cuando pague en la caja, y el sistema impactará el pago automáticamente sin intervención manual.
 
 ---
 

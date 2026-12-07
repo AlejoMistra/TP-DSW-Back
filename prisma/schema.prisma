@@ -125,16 +125,20 @@ model Membership {
 }
 
 model Payment {
-  id          Int           @id @default(autoincrement())
+  id                Int           @id @default(autoincrement())
   /// @zod.custom.use(z.coerce.number().positive("El monto del pago debe ser mayor a 0"))
-  amount      Decimal
-  method      PaymentMethod
+  amount            Decimal
+  method            PaymentMethod
+  status            PaymentStatus @default(APPROVED)
+  externalReference String?       @unique
+  gatewayOrderId    String?       @unique
+  gatewayPaymentId  String?       @unique
   /// @zod.custom.use(z.coerce.date())
-  paymentDate DateTime      @default(now())
+  paymentDate       DateTime      @default(now())
   /// @zod.custom.use(z.coerce.date())
-  periodStart DateTime
+  periodStart       DateTime
   /// @zod.custom.use(z.coerce.date())
-  periodEnd   DateTime
+  periodEnd         DateTime
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -215,18 +219,18 @@ model ClassSession {
 }
 
 model ClassSessionRecurrence {
-  id         Int       @id @default(autoincrement())
-  daysOfWeek String?   // ej: "1,3,5" (1=Lunes ... 7=Domingo)
+  id         Int      @id @default(autoincrement())
+  daysOfWeek String? // ej: "1,3,5" (1=Lunes ... 7=Domingo)
   /// @zod.custom.use(z.coerce.date())
   startDate  DateTime
   /// @zod.custom.use(z.coerce.date())
   endDate    DateTime
 
-  createdAt  DateTime            @default(now())
-  updatedAt  DateTime            @updatedAt
-  deletedAt  DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  deletedAt DateTime?
 
-  sessions   ClassSession[]
+  sessions ClassSession[]
 
   @@map("class_session_recurrences")
 }
@@ -370,7 +374,15 @@ enum PaymentMethod {
   DEBIT_CARD
   TRANSFER
   CASH
+  MERCADO_PAGO
   OTHER
+}
+
+enum PaymentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
 }
 
 enum Status {
