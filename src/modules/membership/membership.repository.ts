@@ -36,27 +36,25 @@ export class MembershipRepository {
     });
   }
 
-  async getById(id: number): Promise<Membership | null> {
-    return prisma.membership.findFirst({
+  async getById(id: number, db: DbClient = prisma): Promise<Membership | null> {
+    return db.membership.findFirst({
       where: { id, deletedAt: null },
     });
   }
 
-  async getByMemberId(
-    memberId: number,
+  async getByIdForUpdate(
+    id: number,
     db: DbClient = prisma,
   ): Promise<Membership | null> {
+    await db.$queryRaw`SELECT id FROM memberships WHERE id = ${id} AND deletedAt IS NULL FOR UPDATE`;
     return db.membership.findFirst({
-      where: { memberId, deletedAt: null },
+      where: { id, deletedAt: null },
     });
   }
 
-  async getByMemberIdWithDeleted(
-    memberId: number,
-    db: DbClient = prisma,
-  ): Promise<Membership | null> {
-    return db.membership.findFirst({
-      where: { memberId },
+  async getByMemberId(memberId: number): Promise<Membership | null> {
+    return prisma.membership.findFirst({
+      where: { memberId, deletedAt: null },
     });
   }
 
@@ -86,7 +84,7 @@ export class MembershipRepository {
 
   async update(
     id: number,
-    membership: UpdateMembershipInput & { deletedAt?: Date | null },
+    membership: UpdateMembershipInput,
     db: DbClient = prisma,
   ): Promise<Membership> {
     const data: Prisma.MembershipUpdateInput = {};
@@ -106,9 +104,6 @@ export class MembershipRepository {
     if (membership.status !== undefined) {
       data.status = membership.status;
     }
-    if ('deletedAt' in membership) {
-      data.deletedAt = membership.deletedAt;
-    }
 
     return db.membership.update({
       where: { id },
@@ -120,8 +115,9 @@ export class MembershipRepository {
     id: number,
     endDate: Date,
     status?: MembershipStatus,
+    db: DbClient = prisma,
   ): Promise<Membership> {
-    return prisma.membership.update({
+    return db.membership.update({
       where: { id },
       data: { endDate, status },
     });
