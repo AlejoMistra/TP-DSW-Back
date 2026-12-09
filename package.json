@@ -41,8 +41,10 @@
     "cors": "2.8.6",
     "dotenv": "^17.4.2",
     "express": "^5.2.1",
+    "express-rate-limit": "^8.7.5",
     "jsonwebtoken": "^9.0.3",
     "nodemailer": "^10.6.2",
+    "mercadopago": "^3.6.1",
     "prisma": "^7.9.0",
     "zod": "^4.4.3"
   },

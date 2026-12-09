@@ -10,6 +10,7 @@ import { exerciseRouter } from './modules/exercise/exercise.routes.js';
 import { classBookingRouter } from './modules/classBooking/classBooking.routes.js';
 import { classSessionRouter } from './modules/classSession/classSession.routes.js';
 import { errorHandler } from './middlewares/errorHandler.middleware.js';
+import { apiLimiter } from './middlewares/rateLimit.middleware.js';
 import { routineRouter } from './modules/routine/routine.routes.js';
 import { routineExerciseRouter } from './modules/routineExercise/routineExercise.routes.js';
 import { authRouter } from './modules/auth/auth.router.js';
@@ -17,6 +18,16 @@ import { userRouter } from './modules/user/user.routes.js';
 import { corsOptions } from './config/cors.config.js';
 
 const app = express();
+
+const trustProxyEnv = process.env.TRUST_PROXY;
+if (trustProxyEnv !== undefined && trustProxyEnv !== '') {
+  const parsedHops = Number.parseInt(trustProxyEnv, 10);
+  if (Number.isFinite(parsedHops) && parsedHops >= 0) {
+    app.set('trust proxy', parsedHops);
+  }
+} else if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
 
 const availableEndpoints = {
   '/': 'GET: Resumen de la API',
@@ -39,11 +50,11 @@ const availableEndpoints = {
   '/api/memberships/member/:memberId': 'GET: Obtener membresía por socio',
   '/api/memberships/:id':
     'GET: Obtener una membresía | PATCH: Actualizar membresía | DELETE: Eliminar membresía',
+  '/api/memberships/:membershipId/payments':
   '/api/memberships/:id/send-expiration-notice':
     'POST: Enviar recordatorio de vencimiento individual',
   '/api/memberships/send-batch-expiration-notices':
     'POST: Enviar recordatorios de vencimiento en lote',
-  '/api/memberships/:membershipId/payments':
     'GET: Obtener pagos de una membresía | POST: Registrar pago en una membresía',
   '/api/membership-plans':
     'GET: Obtener planes de membresía | POST: Crear plan de membresía',
@@ -51,6 +62,7 @@ const availableEndpoints = {
     'GET: Obtener plan | PATCH: Actualizar plan | DELETE: Eliminar plan',
   '/api/payments': 'GET: Obtener todos los pagos | POST: Registrar pago',
   '/api/payments/me': 'GET: Obtener pagos del socio autenticado',
+  '/api/payments/checkout-order': 'POST: Iniciar orden de Checkout Pro en Mercado Pago',
   '/api/payments/:id':
     'GET: Obtener un pago | PATCH: Actualizar pago | DELETE: Eliminar pago',
   '/api/instructors':
@@ -105,6 +117,8 @@ app.get('/', (_req, res) => {
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', uptime: process.uptime() });
 });
+
+app.use('/api', apiLimiter);
 
 app.use('/api/auth', authRouter);
 app.use('/api/users', userRouter);

@@ -7,6 +7,7 @@ import type {
   Member,
   Membership,
   MembershipPlan,
+  MembershipStatus,
   Prisma,
   User,
 } from '../../generated/prisma/client.js';
@@ -43,8 +44,18 @@ export class MembershipRepository {
     });
   }
 
-  async getById(id: number): Promise<Membership | null> {
-    return prisma.membership.findFirst({
+  async getById(id: number, db: DbClient = prisma): Promise<Membership | null> {
+    return db.membership.findFirst({
+      where: { id, deletedAt: null },
+    });
+  }
+
+  async getByIdForUpdate(
+    id: number,
+    db: DbClient = prisma,
+  ): Promise<Membership | null> {
+    await db.$queryRaw`SELECT id FROM memberships WHERE id = ${id} AND deletedAt IS NULL FOR UPDATE`;
+    return db.membership.findFirst({
       where: { id, deletedAt: null },
     });
   }
@@ -218,6 +229,18 @@ export class MembershipRepository {
     return db.membership.update({
       where: { id },
       data,
+    });
+  }
+
+  async updateEndDate(
+    id: number,
+    endDate: Date,
+    status?: MembershipStatus,
+    db: DbClient = prisma,
+  ): Promise<Membership> {
+    return db.membership.update({
+      where: { id },
+      data: { endDate, status },
     });
   }
 
