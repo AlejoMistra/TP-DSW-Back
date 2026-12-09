@@ -10,10 +10,6 @@ const paymentBaseSchema = PaymentSchema.pick({
 }).extend({
   membershipId: PaymentSchema.shape.membershipId.optional(),
   paymentDate: PaymentSchema.shape.paymentDate.optional(),
-  status: PaymentSchema.shape.status.optional(),
-  externalReference: PaymentSchema.shape.externalReference.optional(),
-  gatewayOrderId: PaymentSchema.shape.gatewayOrderId.optional(),
-  gatewayPaymentId: PaymentSchema.shape.gatewayPaymentId.optional(),
 });
 
 export const CreatePaymentSchema = z.object({
@@ -67,6 +63,22 @@ export const WebhookSchema = z.object({
 
 export type CreatePaymentInput = z.infer<typeof paymentBaseSchema> & { membershipId: number };
 export type UpdatePaymentInput = z.infer<typeof UpdatePaymentSchema>['body'];
+export type PaymentStatusInput = z.infer<typeof PaymentSchema.shape.status>;
+
+export type CreatePaymentData = CreatePaymentInput & {
+  status?: PaymentStatusInput;
+  externalReference?: string | null;
+  gatewayOrderId?: string | null;
+  gatewayPaymentId?: string | null;
+};
+
+export type UpdatePaymentData = UpdatePaymentInput & {
+  status?: PaymentStatusInput;
+  externalReference?: string | null;
+  gatewayOrderId?: string | null;
+  gatewayPaymentId?: string | null;
+};
+
 export type PaymentResponse = z.infer<typeof PaymentResponseSchema>;
 export type CreateCheckoutOrderInput = z.infer<typeof CreateCheckoutOrderSchema>['body'];
 

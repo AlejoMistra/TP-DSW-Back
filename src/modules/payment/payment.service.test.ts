@@ -5,8 +5,22 @@ import type { MembershipRepository } from '../membership/membership.repository.j
 import type { MembershipPlanRepository } from '../membershipPlan/membershipPlan.repository.js';
 import type { MemberRepository } from '../member/member.repository.js';
 import type { MercadoPagoService } from './mercadopago.service.js';
-import { NotFoundError } from '../../utils/errors.js';
+import { BadRequestError, NotFoundError } from '../../utils/errors.js';
 import type { Payment, Membership, MembershipPlan } from '../../generated/prisma/client.js';
+
+const { mockTx, transactionMock } = vi.hoisted(() => {
+  const tx = { __tx: true };
+  return {
+    mockTx: tx,
+    transactionMock: vi.fn((fn: (client: unknown) => Promise<unknown>) => fn(tx)),
+  };
+});
+
+vi.mock('../../lib/prisma.js', () => ({
+  prisma: {
+    $transaction: transactionMock,
+  },
+}));
 
 describe('PaymentService', () => {
   let paymentRepository: {
@@ -27,6 +41,11 @@ describe('PaymentService', () => {
   let paymentService: PaymentService;
 
   beforeEach(() => {
+    transactionMock.mockClear();
+    transactionMock.mockImplementation((fn: (client: unknown) => Promise<unknown>) =>
+      fn(mockTx),
+    );
+
     paymentRepository = {
       findAll: vi.fn(),
       count: vi.fn(),
@@ -38,6 +57,7 @@ describe('PaymentService', () => {
       findLatestByMembershipId: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
+      approveIfNotApproved: vi.fn(),
       setGatewayOrderId: vi.fn(),
       updateStatusByExternalReference: vi.fn(),
       delete: vi.fn(),
@@ -47,6 +67,7 @@ describe('PaymentService', () => {
       getAll: vi.fn(),
       count: vi.fn(),
       getById: vi.fn(),
+      getByIdForUpdate: vi.fn(),
       getByMemberId: vi.fn(),
       getByUserId: vi.fn(),
       create: vi.fn(),
@@ -112,7 +133,7 @@ describe('PaymentService', () => {
       const mockMembership: Membership = {
         id: 7,
         memberId: 5,
-        membershipPlanId: 1,
+        membershipPlanId: 2,
         startDate: new Date(),
         endDate: futureEndDate,
         status: 'ACTIVE',
@@ -190,7 +211,7 @@ describe('PaymentService', () => {
       const mockMembership: Membership = {
         id: 7,
         memberId: 5,
-        membershipPlanId: 1,
+        membershipPlanId: 2,
         startDate: new Date(),
         endDate: pastEndDate,
         status: 'EXPIRED',
@@ -248,10 +269,27 @@ describe('PaymentService', () => {
       ).rejects.toThrow(NotFoundError);
     });
 
+    it('throws BadRequestError if requested plan differs from member current plan', async () => {
+      memberRepository.getByUserId.mockResolvedValue(mockMember);
+      membershipRepository.getByUserId.mockResolvedValue({
+        id: 7,
+        membershipPlanId: 1,
+        endDate: new Date(),
+        status: 'ACTIVE',
+      });
+
+      await expect(
+        paymentService.createCheckoutOrder(10, { membershipPlanId: 2 }),
+      ).rejects.toThrow(BadRequestError);
+      expect(membershipPlanRepository.findOne).not.toHaveBeenCalled();
+      expect(paymentRepository.create).not.toHaveBeenCalled();
+    });
+
     it('throws NotFoundError if membership plan does not exist', async () => {
       memberRepository.getByUserId.mockResolvedValue(mockMember);
       membershipRepository.getByUserId.mockResolvedValue({
         id: 7,
+        membershipPlanId: 9999,
         endDate: new Date(),
         status: 'ACTIVE',
       });
@@ -297,22 +335,123 @@ describe('PaymentService', () => {
       deletedAt: null,
     };
 
-    it('processes approved order, updates payment to APPROVED and activates membership', async () => {
+    const mockExpiredMembership: Membership = {
+      id: 1,
+      memberId: 5,
+      membershipPlanId: 1,
+      startDate: new Date('2026-01-01'),
+      endDate: new Date('2026-02-01'),
+      status: 'EXPIRED',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      deletedAt: null,
+    };
+
+    it('processes approved order atomically, recalculates period from now when expired, and activates membership', async () => {
       mercadoPagoService.getOrderById.mockResolvedValue(mockOrderResponse);
-      paymentRepository.findBy.mockResolvedValue(mockPendingPayment);
+      paymentRepository.findBy
+        .mockResolvedValueOnce(mockPendingPayment)
+        .mockResolvedValueOnce(mockPendingPayment);
+      membershipRepository.getByIdForUpdate.mockResolvedValue(mockExpiredMembership);
+      paymentRepository.approveIfNotApproved.mockResolvedValue(true);
 
       await paymentService.processWebhookOrder('ORD_TEST_123');
 
       expect(mercadoPagoService.getOrderById).toHaveBeenCalledWith('ORD_TEST_123');
-      expect(paymentRepository.update).toHaveBeenCalledWith(50, {
-        status: 'APPROVED',
-        gatewayPaymentId: 'PAY_TX_999',
-        paymentDate: expect.any(Date),
-      });
+      expect(transactionMock).toHaveBeenCalledTimes(1);
+      expect(membershipRepository.getByIdForUpdate).toHaveBeenCalledWith(1, mockTx);
+      expect(paymentRepository.findBy).toHaveBeenCalledWith({ id: 50 }, mockTx);
+      expect(paymentRepository.approveIfNotApproved).toHaveBeenCalledWith(
+        50,
+        {
+          gatewayPaymentId: 'PAY_TX_999',
+          paymentDate: expect.any(Date),
+          periodStart: expect.any(Date),
+          periodEnd: expect.any(Date),
+        },
+        mockTx,
+      );
+
+      const approvedData = paymentRepository.approveIfNotApproved.mock.calls[0]?.[1];
+      const expectedDurationMs =
+        mockPendingPayment.periodEnd.getTime() - mockPendingPayment.periodStart.getTime();
+      expect(approvedData.periodEnd.getTime() - approvedData.periodStart.getTime()).toBe(
+        expectedDurationMs,
+      );
+
       expect(membershipRepository.updateEndDate).toHaveBeenCalledWith(
         1,
-        mockPendingPayment.periodEnd,
+        approvedData.periodEnd,
         'ACTIVE',
+        mockTx,
+      );
+    });
+
+    it('stacks purchased duration onto current active membership endDate instead of shortening it', async () => {
+      const currentFutureEnd = new Date(Date.now() + 60 * 24 * 60 * 60 * 1000);
+      const activeMembership: Membership = {
+        ...mockExpiredMembership,
+        status: 'ACTIVE',
+        endDate: currentFutureEnd,
+      };
+      const stalePayment = {
+        ...mockPendingPayment,
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-01-31T00:00:00.000Z'), // 30 days purchased earlier
+      };
+
+      mercadoPagoService.getOrderById.mockResolvedValue(mockOrderResponse);
+      paymentRepository.findBy
+        .mockResolvedValueOnce(stalePayment)
+        .mockResolvedValueOnce(stalePayment);
+      membershipRepository.getByIdForUpdate.mockResolvedValue(activeMembership);
+      paymentRepository.approveIfNotApproved.mockResolvedValue(true);
+
+      await paymentService.processWebhookOrder('ORD_TEST_123');
+
+      const expectedNewEnd = new Date(
+        currentFutureEnd.getTime() + 30 * 24 * 60 * 60 * 1000,
+      );
+      expect(paymentRepository.approveIfNotApproved).toHaveBeenCalledWith(
+        50,
+        expect.objectContaining({
+          periodStart: currentFutureEnd,
+          periodEnd: expectedNewEnd,
+        }),
+        mockTx,
+      );
+      expect(membershipRepository.updateEndDate).toHaveBeenCalledWith(
+        1,
+        expectedNewEnd,
+        'ACTIVE',
+        mockTx,
+      );
+    });
+
+    it('skips membership extension if payment was already approved concurrently inside transaction', async () => {
+      mercadoPagoService.getOrderById.mockResolvedValue(mockOrderResponse);
+      paymentRepository.findBy
+        .mockResolvedValueOnce(mockPendingPayment)
+        .mockResolvedValueOnce(mockPendingPayment);
+      membershipRepository.getByIdForUpdate.mockResolvedValue(mockExpiredMembership);
+      paymentRepository.approveIfNotApproved.mockResolvedValue(false);
+
+      await paymentService.processWebhookOrder('ORD_TEST_123');
+
+      expect(membershipRepository.updateEndDate).not.toHaveBeenCalled();
+    });
+
+    it('propagates failure inside transaction so payment approval rolls back if membership update fails', async () => {
+      mercadoPagoService.getOrderById.mockResolvedValue(mockOrderResponse);
+      paymentRepository.findBy
+        .mockResolvedValueOnce(mockPendingPayment)
+        .mockResolvedValueOnce(mockPendingPayment);
+      membershipRepository.getByIdForUpdate.mockResolvedValue(mockExpiredMembership);
+      paymentRepository.approveIfNotApproved.mockResolvedValue(true);
+      membershipRepository.updateEndDate.mockRejectedValue(new Error('DB failure'));
+
+      await expect(paymentService.processWebhookOrder('ORD_TEST_123')).rejects.toThrow(
+        'DB failure',
       );
     });
 
@@ -404,7 +543,21 @@ describe('PaymentService', () => {
         external_reference: 'PAY_MEM_1_123456789',
         transactions: { payments: [{ id: 'PAY_TX_999' }] },
       });
-      paymentRepository.findBy.mockResolvedValue(basePayment);
+      paymentRepository.findBy
+        .mockResolvedValueOnce(basePayment)
+        .mockResolvedValueOnce(basePayment);
+      membershipRepository.getByIdForUpdate.mockResolvedValue({
+        id: 1,
+        memberId: 5,
+        membershipPlanId: 1,
+        startDate: new Date('2026-01-01'),
+        endDate: new Date('2026-02-01'),
+        status: 'EXPIRED',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        deletedAt: null,
+      });
+      paymentRepository.approveIfNotApproved.mockResolvedValue(true);
 
       const result = await paymentService.getMyPaymentStatus(10, 50);
 
@@ -426,6 +579,79 @@ describe('PaymentService', () => {
       paymentRepository.findByIdAndUserId.mockResolvedValue(null);
 
       await expect(paymentService.getMyPaymentStatus(99, 50)).rejects.toThrow(NotFoundError);
+    });
+  });
+
+  describe('manual create & update membership sync', () => {
+    const baseManualPayment = {
+      id: 80,
+      membershipId: 1,
+      amount: 25000,
+      method: 'CASH',
+      status: 'APPROVED',
+      periodStart: new Date('2026-06-01'),
+      periodEnd: new Date('2026-07-01'),
+      gatewayOrderId: null,
+      externalReference: null,
+      gatewayPaymentId: null,
+      paymentDate: new Date('2026-06-01'),
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      deletedAt: null,
+    };
+
+    it('create activates membership inside a transaction when payment is APPROVED', async () => {
+      membershipRepository.getById.mockResolvedValue({ id: 1 });
+      paymentRepository.create.mockResolvedValue(baseManualPayment);
+
+      await paymentService.create({
+        membershipId: 1,
+        amount: 25000,
+        method: 'CASH',
+        periodStart: new Date('2026-06-01'),
+        periodEnd: new Date('2026-07-01'),
+      });
+
+      expect(transactionMock).toHaveBeenCalledTimes(1);
+      expect(paymentRepository.create).toHaveBeenCalledWith(expect.any(Object), mockTx);
+      expect(membershipRepository.updateEndDate).toHaveBeenCalledWith(
+        1,
+        baseManualPayment.periodEnd,
+        'ACTIVE',
+        mockTx,
+      );
+    });
+
+    it('update does not activate membership when editing periodEnd on a PENDING payment', async () => {
+      const pendingPayment = { ...baseManualPayment, status: 'PENDING' };
+      const updatedPending = {
+        ...pendingPayment,
+        periodEnd: new Date('2026-08-01'),
+      };
+      paymentRepository.findBy.mockResolvedValue(pendingPayment);
+      paymentRepository.update.mockResolvedValue(updatedPending);
+
+      await paymentService.update(80, { periodEnd: new Date('2026-08-01') });
+
+      expect(transactionMock).toHaveBeenCalledTimes(1);
+      expect(membershipRepository.updateEndDate).not.toHaveBeenCalled();
+    });
+
+    it('update re-syncs membership inside a transaction when editing periodEnd on an APPROVED payment', async () => {
+      const newEnd = new Date('2026-08-01');
+      const updatedApproved = { ...baseManualPayment, periodEnd: newEnd };
+      paymentRepository.findBy.mockResolvedValue(baseManualPayment);
+      paymentRepository.update.mockResolvedValue(updatedApproved);
+
+      await paymentService.update(80, { periodEnd: newEnd });
+
+      expect(transactionMock).toHaveBeenCalledTimes(1);
+      expect(membershipRepository.updateEndDate).toHaveBeenCalledWith(
+        1,
+        newEnd,
+        'ACTIVE',
+        mockTx,
+      );
     });
   });
 });

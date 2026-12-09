@@ -127,6 +127,10 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
 
   beforeEach(() => {
     vi.restoreAllMocks();
+    prismaMock.$transaction.mockImplementation(
+      async (fn: unknown) => (fn as (tx: typeof prismaMock) => Promise<unknown>)(prismaMock),
+    );
+    prismaMock.$queryRaw.mockResolvedValue([{ id: 20 }] as never);
   });
 
   afterAll(() => {
@@ -158,6 +162,22 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
         .send({ membershipPlanId: -5 });
 
       expect(res.status).toBe(400);
+    });
+
+    it('rejects checkout order with 400 when requested plan differs from member current plan', async () => {
+      const member = buildMemberWithUser();
+      const membership = buildMembership({ membershipPlanId: 1 });
+
+      prismaMock.member.findFirst.mockResolvedValue(member as never);
+      prismaMock.membership.findFirst.mockResolvedValue(membership as never);
+
+      const res = await request
+        .post('/payments/checkout-order')
+        .set(authHeader(memberToken))
+        .send({ membershipPlanId: 2 });
+
+      expect(res.status).toBe(400);
+      expect(prismaMock.payment.create).not.toHaveBeenCalled();
     });
 
     it('creates a PENDING payment, calls Mercado Pago and returns checkoutUrl', async () => {
@@ -216,6 +236,25 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
   });
 
   describe('POST /api/payments/webhook — all final order statuses', () => {
+    it('fails closed with 401 when MERCADO_PAGO_WEBHOOK_SECRET is unset', async () => {
+      const originalSecret = process.env.MERCADO_PAGO_WEBHOOK_SECRET;
+      delete process.env.MERCADO_PAGO_WEBHOOK_SECRET;
+
+      try {
+        const res = await request
+          .post('/payments/webhook?type=order&data.id=ORD_MP_001')
+          .set('x-signature', 'ts=123,v1=anything')
+          .set('x-request-id', 'req-123');
+
+        expect(res.status).toBe(401);
+        expect(res.body.error).toBe('Invalid webhook signature');
+      } finally {
+        if (originalSecret !== undefined) {
+          process.env.MERCADO_PAGO_WEBHOOK_SECRET = originalSecret;
+        }
+      }
+    });
+
     it('returns 401 when webhook signature validation fails', async () => {
       vi.spyOn(mercadoPagoService, 'validateWebhookSignature').mockReturnValue(
         false,
@@ -230,8 +269,9 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
       expect(res.body.error).toBe('Invalid webhook signature');
     });
 
-    it('processes APPROVED order: updates payment to APPROVED and activates membership', async () => {
+    it('processes APPROVED order atomically: updates payment to APPROVED and activates membership', async () => {
       const pendingPayment = buildPayment({ status: 'PENDING' });
+      const expiredMembership = buildMembership({ status: 'EXPIRED' });
 
       vi.spyOn(mercadoPagoService, 'validateWebhookSignature').mockReturnValue(
         true,
@@ -252,12 +292,11 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
         },
       } as never);
 
-      prismaMock.payment.findFirst.mockResolvedValue(pendingPayment as never);
-      prismaMock.payment.update.mockResolvedValue({
-        ...pendingPayment,
-        status: 'APPROVED',
-        gatewayPaymentId: 'PAY_MP_TX_777',
-      } as never);
+      prismaMock.payment.findFirst
+        .mockResolvedValueOnce(pendingPayment as never)
+        .mockResolvedValueOnce(pendingPayment as never);
+      prismaMock.membership.findFirst.mockResolvedValue(expiredMembership as never);
+      prismaMock.payment.updateMany.mockResolvedValue({ count: 1 } as never);
       prismaMock.membership.update.mockResolvedValue(
         buildMembership({ status: 'ACTIVE' }) as never,
       );
@@ -267,19 +306,74 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
         .send({ type: 'order', data: { id: 'ORD_MP_001' } });
 
       expect(res.status).toBe(200);
-      expect(prismaMock.payment.update).toHaveBeenCalledWith(
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+      expect(prismaMock.payment.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 100 },
+          where: {
+            id: 100,
+            deletedAt: null,
+            status: { not: 'APPROVED' },
+          },
           data: expect.objectContaining({
             status: 'APPROVED',
             gatewayPaymentId: 'PAY_MP_TX_777',
           }),
         }),
       );
+      const approvedData = prismaMock.payment.updateMany.mock.calls[0]?.[0]?.data as {
+        periodStart: Date;
+        periodEnd: Date;
+      };
       expect(prismaMock.membership.update).toHaveBeenCalledWith({
         where: { id: 20 },
         data: {
-          endDate: pendingPayment.periodEnd,
+          endDate: approvedData.periodEnd,
+          status: 'ACTIVE',
+        },
+      });
+    });
+
+    it('extends active membership dynamically from current endDate on stale order approval', async () => {
+      const currentFutureEnd = new Date(Date.now() + 45 * 24 * 60 * 60 * 1000);
+      const activeMembership = buildMembership({
+        status: 'ACTIVE',
+        endDate: currentFutureEnd,
+      });
+      const stalePayment = buildPayment({
+        status: 'PENDING',
+        periodStart: new Date('2026-01-01T00:00:00.000Z'),
+        periodEnd: new Date('2026-01-31T00:00:00.000Z'),
+      });
+
+      vi.spyOn(mercadoPagoService, 'validateWebhookSignature').mockReturnValue(
+        true,
+      );
+      vi.spyOn(mercadoPagoService, 'getOrderById').mockResolvedValue({
+        id: 'ORD_MP_001',
+        status: 'processed',
+        status_detail: 'accredited',
+        transactions: { payments: [{ id: 'PAY_MP_TX_999' }] },
+      } as never);
+
+      prismaMock.payment.findFirst
+        .mockResolvedValueOnce(stalePayment as never)
+        .mockResolvedValueOnce(stalePayment as never);
+      prismaMock.membership.findFirst.mockResolvedValue(activeMembership as never);
+      prismaMock.payment.updateMany.mockResolvedValue({ count: 1 } as never);
+      prismaMock.membership.update.mockResolvedValue(activeMembership as never);
+
+      const res = await request
+        .post('/payments/webhook')
+        .send({ type: 'order', data: { id: 'ORD_MP_001' } });
+
+      expect(res.status).toBe(200);
+      const expectedEnd = new Date(
+        currentFutureEnd.getTime() + 30 * 24 * 60 * 60 * 1000,
+      );
+      expect(prismaMock.membership.update).toHaveBeenCalledWith({
+        where: { id: 20 },
+        data: {
+          endDate: expectedEnd,
           status: 'ACTIVE',
         },
       });
@@ -439,12 +533,13 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
         },
       } as never);
 
-      prismaMock.payment.findFirst.mockResolvedValue(pendingPayment as never);
-      prismaMock.payment.update.mockResolvedValue({
-        ...pendingPayment,
-        status: 'APPROVED',
-        gatewayPaymentId: 'PAY_MP_V2_999',
-      } as never);
+      prismaMock.payment.findFirst
+        .mockResolvedValueOnce(pendingPayment as never)
+        .mockResolvedValueOnce(pendingPayment as never);
+      prismaMock.membership.findFirst.mockResolvedValue(
+        buildMembership({ status: 'EXPIRED' }) as never,
+      );
+      prismaMock.payment.updateMany.mockResolvedValue({ count: 1 } as never);
       prismaMock.membership.update.mockResolvedValue(
         buildMembership({ status: 'ACTIVE' }) as never,
       );
@@ -454,9 +549,13 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
       );
 
       expect(res.status).toBe(200);
-      expect(prismaMock.payment.update).toHaveBeenCalledWith(
+      expect(prismaMock.payment.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: 100 },
+          where: {
+            id: 100,
+            deletedAt: null,
+            status: { not: 'APPROVED' },
+          },
           data: expect.objectContaining({
             status: 'APPROVED',
             gatewayPaymentId: 'PAY_MP_V2_999',
@@ -512,9 +611,13 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
       prismaMock.payment.findFirst
         .mockResolvedValueOnce(pendingPayment as never) // findByIdAndUserId (initial)
         .mockResolvedValueOnce(pendingPayment as never) // processWebhookOrder -> findBy
+        .mockResolvedValueOnce(pendingPayment as never) // processWebhookOrder -> findBy inside tx
         .mockResolvedValueOnce(approvedPayment as never); // findByIdAndUserId (refreshed)
 
-      prismaMock.payment.update.mockResolvedValue(approvedPayment as never);
+      prismaMock.membership.findFirst.mockResolvedValue(
+        buildMembership({ status: 'EXPIRED' }) as never,
+      );
+      prismaMock.payment.updateMany.mockResolvedValue({ count: 1 } as never);
       prismaMock.membership.update.mockResolvedValue(
         buildMembership({ status: 'ACTIVE' }) as never,
       );
@@ -574,6 +677,47 @@ describe('Mercado Pago Checkout Pro integration flow — mocked Prisma & MP SDK'
       expect(res.status).toBe(200);
       expect(res.body.status).toBe('APPROVED');
       expect(getOrderSpy).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /api/payments — manual Admin payments strip status & gateway fields', () => {
+    it('strips status and gateway fields from manual Admin POST body', async () => {
+      const membership = buildMembership();
+      const createdManualPayment = buildPayment({
+        method: 'CASH',
+        status: 'APPROVED',
+        externalReference: null,
+        gatewayOrderId: null,
+        gatewayPaymentId: null,
+      });
+
+      prismaMock.membership.findFirst.mockResolvedValue(membership as never);
+      prismaMock.payment.create.mockResolvedValue(createdManualPayment as never);
+      prismaMock.membership.update.mockResolvedValue(
+        buildMembership({ status: 'ACTIVE' }) as never,
+      );
+
+      const res = await request
+        .post('/payments')
+        .set(authHeader(adminToken))
+        .send({
+          membershipId: 20,
+          amount: 25000,
+          method: 'CASH',
+          status: 'PENDING',
+          externalReference: 'FAKE_REF',
+          gatewayOrderId: 'FAKE_ORD',
+          gatewayPaymentId: 'FAKE_PAY',
+          periodStart: '2026-06-01T00:00:00.000Z',
+          periodEnd: '2026-07-01T00:00:00.000Z',
+        });
+
+      expect(res.status).toBe(201);
+      const createCallData = prismaMock.payment.create.mock.calls[0]?.[0]?.data;
+      expect(createCallData?.status).toBeUndefined();
+      expect(createCallData).not.toHaveProperty('externalReference');
+      expect(createCallData).not.toHaveProperty('gatewayOrderId');
+      expect(createCallData).not.toHaveProperty('gatewayPaymentId');
     });
   });
 });

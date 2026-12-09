@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { MercadoPagoConfig, Order, WebhookSignatureValidator, InvalidWebhookSignatureError } from 'mercadopago';
+import { MercadoPagoConfig, Order, WebhookSignatureValidator } from 'mercadopago';
 import type { OrderResponse } from 'mercadopago/dist/clients/order/commonTypes.js';
 import { mpConfig } from '../../config/mercadopago.config.js';
 import { InternalServerError } from '../../utils/errors.js';
@@ -116,14 +116,16 @@ export class MercadoPagoService {
     xRequestId?: string;
     dataId?: string;
   }): boolean {
-    const secret = process.env.MERCADO_PAGO_WEBHOOK_SECRET;
+    const secret = process.env.MERCADO_PAGO_WEBHOOK_SECRET?.trim();
 
     if (!secret) {
-      if(process.env.NODE_ENV !== 'test'){
-        console.warn('[MercadoPago] Advertencia: MERCADO_PAGO_WEBHOOK_SECRET no configurado. Omitiendo validación de firma en webhook.');
+      if (process.env.NODE_ENV !== 'test') {
+        console.error(
+          '[MercadoPago] Error: MERCADO_PAGO_WEBHOOK_SECRET no configurado. Rechazando webhook por seguridad.',
+        );
       }
-      return true;
-      }
+      return false;
+    }
     
     try {
       WebhookSignatureValidator.validate({

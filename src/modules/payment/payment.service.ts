@@ -8,7 +8,12 @@ import type {
 import { PaymentResponseSchema } from './payment.schemas.js';
 import type { PaymentRepository } from './payment.repository.js';
 import type { Payment } from '../../generated/prisma/client.js';
-import { NotFoundError, InternalServerError } from '../../utils/errors.js';
+import {
+  BadRequestError,
+  NotFoundError,
+  InternalServerError,
+} from '../../utils/errors.js';
+import { prisma } from '../../lib/prisma.js';
 import type { MembershipRepository } from '../membership/membership.repository.js';
 import type { MembershipPlanRepository } from '../membershipPlan/membershipPlan.repository.js';
 import type { MemberRepository } from '../member/member.repository.js';
@@ -89,14 +94,21 @@ export class PaymentService {
       throw new NotFoundError(`Membresía con ID ${input.membershipId} no encontrada`);
     }
 
-    const newPayment = await this.repository.create(input);
+    const newPayment = await prisma.$transaction(async (tx) => {
+      const created = await this.repository.create(input, tx);
 
-    // Actualizar endDate y status de la membresía con el período del pago reciente.
-    await this.membershipRepository.updateEndDate(
-      newPayment.membershipId,
-      newPayment.periodEnd,
-      'ACTIVE',
-    );
+      // Actualizar endDate y status de la membresía solo si el pago queda aprobado.
+      if (created.status === 'APPROVED') {
+        await this.membershipRepository.updateEndDate(
+          created.membershipId,
+          created.periodEnd,
+          'ACTIVE',
+          tx,
+        );
+      }
+
+      return created;
+    });
 
     return this.toResponse(newPayment);
   }
@@ -114,21 +126,26 @@ export class PaymentService {
       }
     }
 
-    const updatedPayment = await this.repository.update(id, input);
+    const updatedPayment = await prisma.$transaction(async (tx) => {
+      const updated = await this.repository.update(id, input, tx);
 
-    // Re-sincronizar si cambió el período o se reasignó a otra membresía.
-    const periodEndChanged = input.periodEnd !== undefined;
-    const membershipChanged =
-      input.membershipId !== undefined &&
-      input.membershipId !== existingPayment.membershipId;
+      // Re-sincronizar solo pagos aprobados si cambió el período o se reasignó a otra membresía.
+      const periodEndChanged = input.periodEnd !== undefined;
+      const membershipChanged =
+        input.membershipId !== undefined &&
+        input.membershipId !== existingPayment.membershipId;
 
-    if (periodEndChanged || membershipChanged) {
-      await this.membershipRepository.updateEndDate(
-        updatedPayment.membershipId,
-        updatedPayment.periodEnd,
-        'ACTIVE',
-      );
-    }
+      if (updated.status === 'APPROVED' && (periodEndChanged || membershipChanged)) {
+        await this.membershipRepository.updateEndDate(
+          updated.membershipId,
+          updated.periodEnd,
+          'ACTIVE',
+          tx,
+        );
+      }
+
+      return updated;
+    });
 
     return this.toResponse(updatedPayment);
   }
@@ -168,18 +185,25 @@ export class PaymentService {
       throw new NotFoundError('No se encontró una membresía vinculada al socio');
     }
 
-    // 3. Obtener el plan a adquirir
+    // 3. Validar que el socio solo renueve su plan actual y obtener el plan
+    if (input.membershipPlanId !== membership.membershipPlanId) {
+      throw new BadRequestError(
+        'Solo podés renovar tu plan de membresía actual. Para cambiar de plan, contactá a un administrador.',
+      );
+    }
+
     const plan = await this.membershipPlanRepository.findOne(input.membershipPlanId);
     if (!plan) {
       throw new NotFoundError(`Plan de membresía con ID ${input.membershipPlanId} no encontrado`);
     }
 
-    // 4. Calcular período (si la membresía sigue activa, arranca al vencer; si no, desde hoy)
+    // 4. Calcular período estimado (si la membresía sigue activa, arranca al vencer; si no, desde hoy)
     const now = new Date();
     const isMembershipActive = membership.status === 'ACTIVE' && membership.endDate > now;
     const periodStart = isMembershipActive ? new Date(membership.endDate) : new Date(now);
-    const periodEnd = new Date(periodStart);
-    periodEnd.setDate(periodStart.getDate() + plan.durationDays);
+    const periodEnd = new Date(
+      periodStart.getTime() + plan.durationDays * 24 * 60 * 60 * 1000,
+    );
 
     // 5. Generar referencia externa única
     const externalReference = `PAY_MEM_${membership.id}_${Date.now()}`;
@@ -254,18 +278,60 @@ export class PaymentService {
 
     if (isApproved) {
       const gatewayPaymentId = latestTxPayment?.id ?? txPayments[0]?.id;
+      const now = new Date();
 
-      await this.repository.update(payment.id, {
-        status: 'APPROVED',
-        gatewayPaymentId: gatewayPaymentId ? String(gatewayPaymentId) : undefined,
-        paymentDate: new Date(),
+      await prisma.$transaction(async (tx) => {
+        // Bloquear la fila de la membresía primero para serializar aprobaciones concurrentes
+        const membership = await this.membershipRepository.getByIdForUpdate(
+          payment.membershipId,
+          tx,
+        );
+        if (!membership) {
+          throw new NotFoundError(
+            `Membresía con ID ${payment.membershipId} no encontrada`,
+          );
+        }
+
+        // Releer el pago dentro de la transacción serializada
+        const lockedPayment = await this.repository.findBy({ id: payment.id }, tx);
+        if (!lockedPayment || lockedPayment.status === 'APPROVED') {
+          return;
+        }
+
+        // Recalcular el período dinámicamente sobre el vencimiento actual de la membresía
+        const purchasedDurationMs = Math.max(
+          0,
+          lockedPayment.periodEnd.getTime() - lockedPayment.periodStart.getTime(),
+        );
+        const isMembershipActive =
+          membership.status === 'ACTIVE' && membership.endDate > now;
+        const periodStart = isMembershipActive
+          ? new Date(membership.endDate)
+          : new Date(now);
+        const periodEnd = new Date(periodStart.getTime() + purchasedDurationMs);
+
+        // Reclamar atómicamente el pago si aún no fue aprobado
+        const claimed = await this.repository.approveIfNotApproved(
+          lockedPayment.id,
+          {
+            gatewayPaymentId: gatewayPaymentId ? String(gatewayPaymentId) : undefined,
+            paymentDate: now,
+            periodStart,
+            periodEnd,
+          },
+          tx,
+        );
+        if (!claimed) {
+          return;
+        }
+
+        await this.membershipRepository.updateEndDate(
+          lockedPayment.membershipId,
+          periodEnd,
+          'ACTIVE',
+          tx,
+        );
       });
-
-      await this.membershipRepository.updateEndDate(
-        payment.membershipId,
-        payment.periodEnd,
-        'ACTIVE',
-      );
       return;
     }
 

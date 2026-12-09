@@ -36,8 +36,18 @@ export class MembershipRepository {
     });
   }
 
-  async getById(id: number): Promise<Membership | null> {
-    return prisma.membership.findFirst({
+  async getById(id: number, db: DbClient = prisma): Promise<Membership | null> {
+    return db.membership.findFirst({
+      where: { id, deletedAt: null },
+    });
+  }
+
+  async getByIdForUpdate(
+    id: number,
+    db: DbClient = prisma,
+  ): Promise<Membership | null> {
+    await db.$queryRaw`SELECT id FROM memberships WHERE id = ${id} AND deletedAt IS NULL FOR UPDATE`;
+    return db.membership.findFirst({
       where: { id, deletedAt: null },
     });
   }
@@ -105,8 +115,9 @@ export class MembershipRepository {
     id: number,
     endDate: Date,
     status?: MembershipStatus,
+    db: DbClient = prisma,
   ): Promise<Membership> {
-    return prisma.membership.update({
+    return db.membership.update({
       where: { id },
       data: { endDate, status },
     });
