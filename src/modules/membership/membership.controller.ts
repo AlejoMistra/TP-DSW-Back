@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { membershipService } from '../../shared/instances.js';
 import type {
   CreateMembershipInput,
+  SendBatchExpirationNoticesInput,
   UpdateMembershipInput,
 } from './membership.schemas.js';
 
@@ -51,4 +52,22 @@ export const remove = async (req: Request, res: Response) => {
   const { id } = req.params;
   await membershipService.delete(Number(id));
   res.status(204).send();
+};
+
+export const sendExpirationNotice = async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const result = await membershipService.sendExpirationNotice(Number(id));
+  res.status(200).json(result);
+};
+
+export const sendBatchExpirationNotices = async (
+  req: Request,
+  res: Response,
+) => {
+  const body = (req.validated?.body ?? {}) as SendBatchExpirationNoticesInput;
+  const result = await membershipService.sendBatchExpirationNotices(
+    body.daysAhead,
+    body.memberIds,
+  );
+  res.status(200).json(result);
 };

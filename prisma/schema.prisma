@@ -100,12 +100,13 @@ model Instructor {
 }
 
 model Membership {
-  id        Int              @id @default(autoincrement())
+  id                         Int              @id @default(autoincrement())
   /// @zod.custom.use(z.coerce.date())
-  startDate DateTime         @default(now())
+  startDate                  DateTime         @default(now())
   /// @zod.custom.use(z.coerce.date())
-  endDate   DateTime
-  status    MembershipStatus @default(ACTIVE)
+  endDate                    DateTime
+  status                     MembershipStatus @default(ACTIVE)
+  lastExpirationNoticeSentAt DateTime?
 
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt

@@ -43,6 +43,7 @@
     "express": "^5.2.1",
     "express-rate-limit": "^8.7.5",
     "jsonwebtoken": "^9.0.3",
+    "nodemailer": "^10.6.2",
     "mercadopago": "^3.6.1",
     "prisma": "^7.9.0",
     "zod": "^4.4.3"
@@ -53,6 +54,7 @@
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^25.9.4",
+    "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^5.0.1",
     "prisma-zod-generator": "^3.1.1",
