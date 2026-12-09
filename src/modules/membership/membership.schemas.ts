@@ -66,6 +66,7 @@ export const SendBatchExpirationNoticesSchema = z.object({
         .default(EXPIRATION_NOTICE_DEFAULT_DAYS),
       memberIds: z
         .array(z.coerce.number().int().positive('ID de socio inválido'))
+        .min(1, 'Debe seleccionar al menos un socio')
         .max(200, 'Se pueden notificar como máximo 200 socios por lote')
         .optional(),
     })
