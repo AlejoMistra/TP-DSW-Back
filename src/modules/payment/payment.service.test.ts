@@ -67,6 +67,7 @@ describe('PaymentService', () => {
       getAll: vi.fn(),
       count: vi.fn(),
       getById: vi.fn(),
+      getByIdWithDetails: vi.fn(),
       getByIdForUpdate: vi.fn(),
       getByMemberId: vi.fn(),
       getByMemberIdWithDeleted: vi.fn(),
@@ -75,6 +76,9 @@ describe('PaymentService', () => {
       update: vi.fn(),
       updateEndDate: vi.fn(),
       delete: vi.fn(),
+      findExpiringBetween: vi.fn(),
+      findEligibleByMemberIds: vi.fn(),
+      updateLastNoticeSentAt: vi.fn(),
     };
 
     membershipPlanRepository = {
@@ -142,6 +146,7 @@ describe('PaymentService', () => {
         startDate: new Date(),
         endDate: futureEndDate,
         status: 'ACTIVE',
+        lastExpirationNoticeSentAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
         deletedAt: null,
@@ -220,6 +225,7 @@ describe('PaymentService', () => {
         startDate: new Date(),
         endDate: pastEndDate,
         status: 'EXPIRED',
+        lastExpirationNoticeSentAt: null,
         createdAt: new Date(),
         updatedAt: new Date(),
         deletedAt: null,
@@ -347,6 +353,7 @@ describe('PaymentService', () => {
       startDate: new Date('2026-01-01'),
       endDate: new Date('2026-02-01'),
       status: 'EXPIRED',
+      lastExpirationNoticeSentAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
       deletedAt: null,
