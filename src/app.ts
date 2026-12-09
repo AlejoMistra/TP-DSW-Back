@@ -29,13 +29,6 @@ if (trustProxyEnv !== undefined && trustProxyEnv !== '') {
   app.set('trust proxy', 1);
 }
 
-const corsOptions = {
-  origin: true,
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
-};
-
 const availableEndpoints = {
   '/': 'GET: Resumen de la API',
   '/health': 'GET: Verificar el estado del servidor',

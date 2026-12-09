@@ -52,9 +52,21 @@ export class MembershipRepository {
     });
   }
 
-  async getByMemberId(memberId: number): Promise<Membership | null> {
-    return prisma.membership.findFirst({
+  async getByMemberId(
+    memberId: number,
+    db: DbClient = prisma,
+  ): Promise<Membership | null> {
+    return db.membership.findFirst({
       where: { memberId, deletedAt: null },
+    });
+  }
+
+  async getByMemberIdWithDeleted(
+    memberId: number,
+    db: DbClient = prisma,
+  ): Promise<Membership | null> {
+    return db.membership.findFirst({
+      where: { memberId },
     });
   }
 
@@ -84,7 +96,7 @@ export class MembershipRepository {
 
   async update(
     id: number,
-    membership: UpdateMembershipInput,
+    membership: UpdateMembershipInput & { deletedAt?: Date | null },
     db: DbClient = prisma,
   ): Promise<Membership> {
     const data: Prisma.MembershipUpdateInput = {};
@@ -103,6 +115,9 @@ export class MembershipRepository {
     }
     if (membership.status !== undefined) {
       data.status = membership.status;
+    }
+    if ('deletedAt' in membership) {
+      data.deletedAt = membership.deletedAt;
     }
 
     return db.membership.update({
