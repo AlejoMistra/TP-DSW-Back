@@ -1,5 +1,9 @@
 import { prisma } from '../../lib/prisma.js';
-import { ConflictError, NotFoundError } from '../../utils/errors.js';
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+} from '../../utils/errors.js';
 import {
   InstructorRepository,
   InstructorWithUser,
@@ -13,6 +17,7 @@ import {
 } from './instructor.schemas.js';
 
 import { type PaginatedResponse } from '../../shared/pagination.js';
+import { hashDefaultPassword } from '../../utils/passwordUtils.js';
 
 export class InstructorService {
   constructor(
@@ -60,19 +65,41 @@ export class InstructorService {
   }
 
   async create(input: CreateInstructorInput): Promise<InstructorResponse> {
-    const existing = await this.userRepository.findByEmail(input.email);
+    const existingInstructorByDoc = await this.repository.findByDocWithDeleted(
+      input.docType,
+      input.docNumber,
+    );
 
-    if (existing) {
+    if (existingInstructorByDoc) {
+      if (existingInstructorByDoc.deletedAt !== null) {
+        throw new ConflictError(
+          `El documento pertenece al profesor dado de baja ${existingInstructorByDoc.name} ${existingInstructorByDoc.surname}`,
+          'INACTIVE_INSTRUCTOR_EXISTS',
+          {
+            instructorId: existingInstructorByDoc.id,
+            name: existingInstructorByDoc.name,
+            surname: existingInstructorByDoc.surname,
+            docType: existingInstructorByDoc.docType,
+            docNumber: existingInstructorByDoc.docNumber,
+          },
+        );
+      }
+      throw new ConflictError('Ya existe un profesor activo con ese documento');
+    }
+
+    const existingUser = await this.userRepository.findByEmail(input.email);
+    if (existingUser) {
       throw new ConflictError('Email ya registrado');
     }
 
     const { email, ...instructorData } = input;
 
     const createdInstructor = await prisma.$transaction(async (tx) => {
+      const defaultPasswordHash = await hashDefaultPassword('INSTRUCTOR');
       const newUser = await this.userRepository.add(
         {
           email,
-          passwordHash: null,
+          passwordHash: defaultPasswordHash,
           accountStatus: 'PENDING_ACTIVATION',
           role: 'INSTRUCTOR',
           isActive: true,
@@ -83,6 +110,8 @@ export class InstructorService {
       return this.repository.create(
         {
           ...instructorData,
+          docType: input.docType,
+          docNumber: input.docNumber,
           userId: newUser.id,
         },
         tx,
@@ -90,6 +119,62 @@ export class InstructorService {
     });
 
     return this.toResponse(createdInstructor);
+  }
+
+  async reactivate(
+    id: number,
+    input: CreateInstructorInput,
+  ): Promise<InstructorResponse> {
+    const existingInstructor = await this.repository.getByIdWithDeleted(id);
+    if (!existingInstructor) {
+      throw new NotFoundError(`Instructor con ID ${id} no encontrado`);
+    }
+
+    if (existingInstructor.deletedAt === null) {
+      throw new BadRequestError(
+        'El profesor ya se encuentra activo en el sistema',
+      );
+    }
+
+    if (input.email !== existingInstructor.user.email) {
+      const emailUser = await this.userRepository.findByEmail(input.email);
+      if (emailUser && emailUser.id !== existingInstructor.userId) {
+        throw new ConflictError('Email ya registrado');
+      }
+    }
+
+    const { email, ...instructorData } = input;
+
+    const reactivated = await prisma.$transaction(async (tx) => {
+      const defaultPasswordHash = await hashDefaultPassword('INSTRUCTOR');
+      await this.userRepository.update(
+        existingInstructor.userId,
+        {
+          email,
+          passwordHash: defaultPasswordHash,
+          accountStatus: 'PENDING_ACTIVATION',
+          role: 'INSTRUCTOR',
+          isActive: true,
+          deletedAt: null,
+          failedLoginAttempts: 0,
+          lockedUntil: null,
+        },
+        tx,
+      );
+
+      return this.repository.update(
+        id,
+        {
+          ...instructorData,
+          docType: existingInstructor.docType,
+          docNumber: existingInstructor.docNumber,
+          deletedAt: null,
+        },
+        tx,
+      );
+    });
+
+    return this.toResponse(reactivated);
   }
 
   async update(
@@ -107,8 +192,26 @@ export class InstructorService {
     if (email !== undefined && email !== existing.user.email) {
       const instructorWithEmail = await this.userRepository.findByEmail(email);
 
-      if (instructorWithEmail) {
+      if (instructorWithEmail && instructorWithEmail.id !== existing.userId) {
         throw new ConflictError('Email ya registrado');
+      }
+    }
+
+    if (
+      instructorData.docNumber !== undefined &&
+      (instructorData.docNumber !== existing.docNumber ||
+        (instructorData.docType !== undefined &&
+          instructorData.docType !== existing.docType))
+    ) {
+      const docTypeToCheck = instructorData.docType ?? existing.docType;
+      const existingInstructorDoc = await this.repository.findByDoc(
+        docTypeToCheck,
+        instructorData.docNumber,
+      );
+      if (existingInstructorDoc && existingInstructorDoc.id !== id) {
+        throw new ConflictError(
+          'Ya existe otro profesor registrado con ese documento',
+        );
       }
     }
 

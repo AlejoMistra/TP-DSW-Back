@@ -15,6 +15,7 @@ import { routineRouter } from './modules/routine/routine.routes.js';
 import { routineExerciseRouter } from './modules/routineExercise/routineExercise.routes.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { userRouter } from './modules/user/user.routes.js';
+import { corsOptions } from './config/cors.config.js';
 
 const app = express();
 
