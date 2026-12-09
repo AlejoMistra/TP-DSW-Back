@@ -44,3 +44,11 @@ export class InternalServerError extends AppError {
     super(message, 500, 'INTERNAL_SERVER_ERROR');
   }
 }
+
+export class TooManyRequestsError extends AppError {
+  constructor(
+    message = 'Demasiadas solicitudes, por favor intentá de nuevo más tarde',
+  ) {
+    super(message, 429, 'TOO_MANY_REQUESTS');
+  }
+}

@@ -10,12 +10,23 @@ import { exerciseRouter } from './modules/exercise/exercise.routes.js';
 import { classBookingRouter } from './modules/classBooking/classBooking.routes.js';
 import { classSessionRouter } from './modules/classSession/classSession.routes.js';
 import { errorHandler } from './middlewares/errorHandler.middleware.js';
+import { apiLimiter } from './middlewares/rateLimit.middleware.js';
 import { routineRouter } from './modules/routine/routine.routes.js';
 import { routineExerciseRouter } from './modules/routineExercise/routineExercise.routes.js';
 import { authRouter } from './modules/auth/auth.router.js';
 import { userRouter } from './modules/user/user.routes.js';
 
 const app = express();
+
+const trustProxyEnv = process.env.TRUST_PROXY;
+if (trustProxyEnv !== undefined && trustProxyEnv !== '') {
+  const parsedHops = Number.parseInt(trustProxyEnv, 10);
+  if (Number.isFinite(parsedHops) && parsedHops >= 0) {
+    app.set('trust proxy', parsedHops);
+  }
+} else if (process.env.NODE_ENV === 'production') {
+  app.set('trust proxy', 1);
+}
 
 const corsOptions = {
   origin: true,
@@ -108,6 +119,8 @@ app.get('/', (_req, res) => {
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok', uptime: process.uptime() });
 });
+
+app.use('/api', apiLimiter);
 
 app.use('/api/auth', authRouter);
 app.use('/api/users', userRouter);

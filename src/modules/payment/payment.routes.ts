@@ -21,6 +21,7 @@ import {
 import { validate } from '../../middlewares/validate.middleware.js';
 import { authenticate } from '../../middlewares/authentication.middleware.js';
 import { authorize } from '../../middlewares/authorization.middleware.js';
+import { checkoutLimiter } from '../../middlewares/rateLimit.middleware.js';
 import { UserRole } from '../../generated/prisma/enums.js';
 
 export const paymentRouter = Router();
@@ -36,7 +37,13 @@ paymentRouter.get('/:id', authorize(UserRole.ADMIN), validate(GetPaymentByIdRequ
 paymentRouter.post('/', authorize(UserRole.ADMIN), validate(CreatePaymentSchema), create);
 paymentRouter.patch('/:id', authorize(UserRole.ADMIN), validate(UpdatePaymentSchema), update);
 paymentRouter.delete('/:id', authorize(UserRole.ADMIN), validate(DeletePaymentRequestSchema), remove);
-paymentRouter.post('/checkout-order', authorize(UserRole.MEMBER), validate(CreateCheckoutOrderSchema), createCheckoutOrder);
+paymentRouter.post(
+  '/checkout-order',
+  checkoutLimiter,
+  authorize(UserRole.MEMBER),
+  validate(CreateCheckoutOrderSchema),
+  createCheckoutOrder,
+);
 
 
 export const membershipPaymentRouter = Router({ mergeParams: true });
