@@ -133,19 +133,62 @@ export class MemberRepository {
     });
   }
 
+  private buildMembershipStatusWhere(
+    membershipStatus?: MembershipStatus,
+    now = new Date(),
+  ): Prisma.MemberWhereInput {
+    if (!membershipStatus) {
+      return { deletedAt: null };
+    }
+
+    if (membershipStatus === 'EXPIRED') {
+      return {
+        deletedAt: null,
+        membership: {
+          is: {
+            deletedAt: null,
+            OR: [
+              { status: 'EXPIRED' },
+              { status: 'ACTIVE', endDate: { lt: now } },
+            ],
+          },
+        },
+      };
+    }
+
+    if (membershipStatus === 'ACTIVE') {
+      return {
+        deletedAt: null,
+        membership: {
+          is: {
+            deletedAt: null,
+            status: 'ACTIVE',
+            endDate: { gte: now },
+          },
+        },
+      };
+    }
+
+    return {
+      deletedAt: null,
+      membership: {
+        is: {
+          deletedAt: null,
+          status: membershipStatus,
+        },
+      },
+    };
+  }
+
   async getAllWithMembership(
     page?: number,
     limit?: number,
     membershipStatus?: MembershipStatus,
+    now = new Date(),
   ): Promise<MemberWithUserAndMembership[]> {
     const { take, skip } = getPaginationParams(page, limit);
     return prisma.member.findMany({
-      where: {
-        deletedAt: null,
-        ...(membershipStatus && {
-          membership: { status: membershipStatus, deletedAt: null },
-        }),
-      },
+      where: this.buildMembershipStatusWhere(membershipStatus, now),
       take,
       skip,
       orderBy: { createdAt: 'desc' },
@@ -162,14 +205,10 @@ export class MemberRepository {
 
   async countWithMembership(
     membershipStatus?: MembershipStatus,
+    now = new Date(),
   ): Promise<number> {
     return prisma.member.count({
-      where: {
-        deletedAt: null,
-        ...(membershipStatus && {
-          membership: { status: membershipStatus, deletedAt: null },
-        }),
-      },
+      where: this.buildMembershipStatusWhere(membershipStatus, now),
     });
   }
 

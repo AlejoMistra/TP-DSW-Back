@@ -92,9 +92,15 @@ export class MemberService {
     limit = 10,
     membershipStatus?: MembershipStatus,
   ): Promise<PaginatedResponse<any>> {
+    const now = new Date();
     const [members, total] = await Promise.all([
-      this.memberRepository.getAllWithMembership(page, limit, membershipStatus),
-      this.memberRepository.countWithMembership(membershipStatus),
+      this.memberRepository.getAllWithMembership(
+        page,
+        limit,
+        membershipStatus,
+        now,
+      ),
+      this.memberRepository.countWithMembership(membershipStatus, now),
     ]);
 
     const items = members.map((member) => {

@@ -19,7 +19,6 @@ export class ExerciseRepository {
     if (filter?.muscleGroup) {
       where.muscleGroup = {
         contains: String(filter.muscleGroup),
-        mode: 'insensitive',
       };
     }
     if (filter?.difficultyLevel) {
@@ -27,7 +26,7 @@ export class ExerciseRepository {
       where.difficultyLevel = String(filter.difficultyLevel).toUpperCase();
     }
     if (filter?.name) {
-      where.name = { contains: String(filter.name), mode: 'insensitive' };
+      where.name = { contains: String(filter.name) };
     }
 
     const findOptions: any = { where, orderBy: { id: 'asc' } };
@@ -53,12 +52,10 @@ export class ExerciseRepository {
     if (filter?.muscleGroup)
       where.muscleGroup = {
         contains: String(filter.muscleGroup),
-        mode: 'insensitive',
       };
     if (filter?.difficultyLevel)
       where.difficultyLevel = String(filter.difficultyLevel).toUpperCase();
-    if (filter?.name)
-      where.name = { contains: String(filter.name), mode: 'insensitive' };
+    if (filter?.name) where.name = { contains: String(filter.name) };
     return prisma.exercise.count({ where });
   }
 
