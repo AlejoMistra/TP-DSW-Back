@@ -14,11 +14,16 @@ export interface EmailSendResult {
   simulated: boolean;
 }
 
+const EMAIL_TIMEOUT_MS = 10_000;
+const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
+
 export class EmailService {
   private transporter: Transporter | null = null;
   private transporterKey: string | null = null;
 
-  constructor(private readonly configProvider: () => EmailConfig = getEmailConfig) {}
+  constructor(
+    private readonly configProvider: () => EmailConfig = getEmailConfig,
+  ) {}
 
   isConfigured(): boolean {
     return this.configProvider().isConfigured;
@@ -35,10 +40,56 @@ export class EmailService {
           user: config.user,
           pass: config.pass,
         },
+        connectionTimeout: EMAIL_TIMEOUT_MS,
+        greetingTimeout: EMAIL_TIMEOUT_MS,
+        socketTimeout: EMAIL_TIMEOUT_MS,
       });
       this.transporterKey = key;
     }
     return this.transporter;
+  }
+
+  private async sendWithBrevo(
+    config: EmailConfig,
+    params: {
+      to: string;
+      memberName: string;
+      subject: string;
+      html: string;
+      text: string;
+    },
+  ): Promise<void> {
+    const response = await fetch(BREVO_API_URL, {
+      method: 'POST',
+      headers: {
+        'api-key': config.brevoApiKey!,
+        'content-type': 'application/json',
+        accept: 'application/json',
+      },
+      body: JSON.stringify({
+        sender: {
+          name: config.fromName,
+          email: config.fromAddress,
+        },
+        to: [
+          {
+            email: params.to,
+            name: params.memberName,
+          },
+        ],
+        subject: params.subject,
+        htmlContent: params.html,
+        textContent: params.text,
+      }),
+      signal: AbortSignal.timeout(EMAIL_TIMEOUT_MS),
+    });
+
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => '');
+      throw new Error(
+        `Error al enviar correo vía Brevo (${response.status})${errorBody ? `: ${errorBody}` : ''}`,
+      );
+    }
   }
 
   async sendMembershipExpirationNotice(
@@ -69,6 +120,17 @@ export class EmailService {
       return { simulated: true };
     }
 
+    if (config.brevoApiKey) {
+      await this.sendWithBrevo(config, {
+        to: data.to,
+        memberName: data.memberName,
+        subject,
+        html,
+        text,
+      });
+      return { simulated: false };
+    }
+
     const transporter = this.getTransporter(config);
     await transporter.sendMail({
       from: `"${config.fromName}" <${config.fromAddress}>`,
@@ -81,4 +143,3 @@ export class EmailService {
     return { simulated: false };
   }
 }
-

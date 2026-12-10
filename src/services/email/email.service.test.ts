@@ -57,11 +57,13 @@ describe('buildMembershipExpiringEmail', () => {
 describe('EmailService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
   });
 
-  it('simulates email in console when SMTP is not configured', async () => {
+  it('simulates email in console when neither Brevo nor SMTP is configured', async () => {
     const consoleSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     const service = new EmailService(() => ({
+      brevoApiKey: '',
       host: '',
       port: 587,
       secure: false,
@@ -91,6 +93,49 @@ describe('EmailService', () => {
     consoleSpy.mockRestore();
   });
 
+  it('sends email via Brevo HTTP API when brevoApiKey is configured', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 201,
+      text: vi.fn().mockResolvedValue('{"messageId":"brevo-1"}'),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const service = new EmailService(() => ({
+      brevoApiKey: 'xkeysib-test-key',
+      host: '',
+      port: 587,
+      secure: false,
+      user: '',
+      pass: '',
+      fromName: 'MyGymManager',
+      fromAddress: 'gym@example.com',
+      portalUrl: 'https://app.mygymmanager.com',
+      isConfigured: true,
+    }));
+
+    const result = await service.sendMembershipExpirationNotice({
+      to: 'socio@example.com',
+      memberName: 'Lucía Díaz',
+      planName: 'Trimestral',
+      expirationDate: new Date(2026, 11, 15),
+      price: 50000,
+      isExpired: false,
+    });
+
+    expect(result).toEqual({ simulated: false });
+    expect(nodemailer.createTransport).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.brevo.com/v3/smtp/email',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({
+          'api-key': 'xkeysib-test-key',
+        }),
+      }),
+    );
+  });
+
   it('sends email via nodemailer when SMTP is configured', async () => {
     const sendMailMock = vi.fn().mockResolvedValue({ messageId: 'msg-1' });
     vi.mocked(nodemailer.createTransport).mockReturnValue({
@@ -98,6 +143,7 @@ describe('EmailService', () => {
     } as never);
 
     const service = new EmailService(() => ({
+      brevoApiKey: '',
       host: 'smtp.ethereal.email',
       port: 587,
       secure: false,
@@ -127,6 +173,9 @@ describe('EmailService', () => {
         user: 'ethereal-user',
         pass: 'ethereal-pass',
       },
+      connectionTimeout: 10_000,
+      greetingTimeout: 10_000,
+      socketTimeout: 10_000,
     });
     expect(sendMailMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -137,4 +186,3 @@ describe('EmailService', () => {
     );
   });
 });
-

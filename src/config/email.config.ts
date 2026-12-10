@@ -1,4 +1,5 @@
 export interface EmailConfig {
+  brevoApiKey?: string;
   host: string;
   port: number;
   secure: boolean;
@@ -23,6 +24,7 @@ function getPrimaryPortalUrl(): string | undefined {
 }
 
 export function getEmailConfig(): EmailConfig {
+  const brevoApiKey = process.env.BREVO_API_KEY?.trim() || '';
   const host = process.env.SMTP_HOST?.trim() || '';
   const port = Number(process.env.SMTP_PORT) || 587;
   const secure = process.env.SMTP_SECURE === 'true' || port === 465;
@@ -34,9 +36,10 @@ export function getEmailConfig(): EmailConfig {
     user ||
     'no-reply@mygymmanager.local';
   const portalUrl = getPrimaryPortalUrl();
-  const isConfigured = Boolean(host && user && pass);
+  const isConfigured = Boolean(brevoApiKey || (host && user && pass));
 
   return {
+    brevoApiKey,
     host,
     port,
     secure,
@@ -48,4 +51,3 @@ export function getEmailConfig(): EmailConfig {
     isConfigured,
   };
 }
-
