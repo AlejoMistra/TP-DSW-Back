@@ -6,6 +6,7 @@ import type {
 } from '../../generated/prisma/client.js';
 import type {
   CreateRoutineInput,
+  RoutineDifficulty,
   UpdateRoutineInput,
 } from './routine.schemas.js';
 import { getPaginationParams } from '../../shared/pagination.js';
@@ -18,15 +19,23 @@ export type CreateRoutineRepoInput = CreateRoutineInput & {
   instructorId: number;
 };
 
+export interface RoutineListFilter {
+  difficulty?: RoutineDifficulty;
+}
+
 export class RoutineRepository {
   async findAll(
     page?: number,
     limit?: number,
+    filter?: RoutineListFilter,
   ): Promise<RoutineWithExercises[]> {
     const { take, skip } = getPaginationParams(page, limit);
 
     return prisma.routine.findMany({
-      where: { deletedAt: null },
+      where: {
+        deletedAt: null,
+        ...(filter?.difficulty ? { difficulty: filter.difficulty } : {}),
+      },
       take,
       skip,
       orderBy: { createdAt: 'desc' },
@@ -40,9 +49,12 @@ export class RoutineRepository {
     });
   }
 
-  async count(): Promise<number> {
+  async count(filter?: RoutineListFilter): Promise<number> {
     return prisma.routine.count({
-      where: { deletedAt: null },
+      where: {
+        deletedAt: null,
+        ...(filter?.difficulty ? { difficulty: filter.difficulty } : {}),
+      },
     });
   }
 

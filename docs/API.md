@@ -83,7 +83,7 @@ Copiar `.env.example` a `.env` en la raíz del proyecto y completar según el en
 | `DATABASE_USER` | Sí (local) | `root` | Usuario de base de datos. |
 | `DATABASE_PASSWORD` | Sí (local) | — | Contraseña de base de datos. |
 | `DATABASE_NAME` | Sí (local) | `tp_dsw` | Nombre de la base de datos. |
-| `JWT_SECRET` | Sí (Prod) | Clave dev por defecto | Secreto HMAC para firmar y verificar tokens JWT. |
+| `JWT_SECRET` | Sí en `production` | Clave dev por defecto (`development`/`test`) | Secreto HMAC para firmar y verificar tokens JWT. En `production` aplica fail-fast si falta, está vacío o coincide con la clave de desarrollo. |
 | `FRONTEND_URL` | Sí en `production` | `http://localhost:5173` | Orígenes permitidos por CORS (separados por coma). En desarrollo se permite `*`. También se usa como URL del portal en emails. |
 | `CORS_ORIGIN` | No | — | Alternativa a `FRONTEND_URL` para orígenes CORS en producción. |
 | `TRUST_PROXY` | No | `1` en `production` | Cantidad de hops de proxy inverso para Express (`app.set('trust proxy', n)`). |
@@ -285,9 +285,9 @@ El flujo de primer ingreso funciona así:
 | **Routine Exercises** | `GET /api/routineExercise` | Sí | Sí | Sí | — |
 | **Routine Exercises** | `GET /api/routineExercise/:id` | Sí | Sí | Sí | — |
 | **Routine Exercises** | `GET /api/routineExercise/routine/:routineId` | Sí | Sí | Sí | — |
-| **Routine Exercises** | `POST /api/routineExercise` | Sí* | Sí* | — | *Ver nota de implementación en sección 4.14 |
-| **Routine Exercises** | `PATCH /api/routineExercise/:id` | Sí* | Sí* | — | *Ver nota de implementación en sección 4.14 |
-| **Routine Exercises** | `DELETE /api/routineExercise/:id` | Sí* | Sí* | — | *Ver nota de implementación en sección 4.14 |
+| **Routine Exercises** | `POST /api/routineExercise` | — | Sí* | — | *Solo el instructor propietario de la rutina |
+| **Routine Exercises** | `PATCH /api/routineExercise/:id` | — | Sí* | — | *Solo el instructor propietario de la rutina |
+| **Routine Exercises** | `DELETE /api/routineExercise/:id` | — | Sí* | — | *Solo el instructor propietario de la rutina |
 
 ---
 
@@ -849,7 +849,7 @@ Los endpoints de listado paginado aceptan los query params:
 - **Query params**:
   - `page` (`number`, opcional, default `1`): página (`>= 1`).
   - `limit` (`number`, opcional, default `10`): elementos por página (`1`–`100`).
-  - `membershipStatus` (`MembershipStatus`, opcional): filtra por `ACTIVE`, `EXPIRED` o `CANCELLED`.
+  - `membershipStatus` (`MembershipStatus`, opcional): filtra por `ACTIVE`, `EXPIRED` o `CANCELLED` respetando el vencimiento dinámico (`endDate < now` cuenta como `EXPIRED` y se excluye de `ACTIVE`).
 - **Body**: Ninguno.
 - **Respuestas**:
   - **`200 OK`**:
@@ -2476,6 +2476,7 @@ Los endpoints de listado paginado aceptan los query params:
 - **Query params**:
   - `page` (`number`, opcional, default `1`): página (`>= 1`).
   - `limit` (`number`, opcional, default `10`): elementos por página (`1`–`100`).
+  - `difficulty` (`string`, opcional): filtra por nivel de dificultad (`BEGINNER` | `INTERMEDIATE` | `ADVANCED`, case-insensitive).
 - **Body**: Ninguno.
 - **Respuestas**:
   - **`200 OK`**:
@@ -2604,8 +2605,6 @@ Los endpoints de listado paginado aceptan los query params:
 
 ### 4.14 Ejercicios de rutina (`/api/routineExercise`)
 
-> **Nota de implementación en endpoints de escritura (`POST`, `PATCH`, `DELETE`)**: a nivel de middleware de rutas se autoriza a `ADMIN` e `INSTRUCTOR`; sin embargo, internamente el controlador actual (`routineExercise.controller.ts`) busca `req.user.id` (legacy) o `req.body.instructorId` y el servicio verifica que el propietario de la rutina coincida con ese `instructorId` y que el rol resuelto sea `'instructor'`. Para administrar ejercicios de una rutina de forma integrada con JWT se recomienda preferir `POST /api/routines` y `PATCH /api/routines/:id`.
-
 #### `GET /api/routineExercise`
 
 - **Método y ruta**: `GET /api/routineExercise`
@@ -2681,57 +2680,57 @@ Los endpoints de listado paginado aceptan los query params:
 #### `POST /api/routineExercise`
 
 - **Método y ruta**: `POST /api/routineExercise`
-- **Descripción**: Agrega un ejercicio a una rutina existente verificando propiedad de la rutina.
-- **Autenticación / roles**: Requiere token. Roles en ruta: `ADMIN`, `INSTRUCTOR` *(ver nota de implementación al inicio de la sección 4.14)*.
+- **Descripción**: Agrega un ejercicio a una rutina existente. Solo puede ejecutarlo el instructor propietario de la rutina (resuelto a partir del token JWT).
+- **Autenticación / roles**: Requiere token. Rol: `INSTRUCTOR` *(solo propietario de la rutina)*.
 - **Parámetros de ruta**: Ninguno.
 - **Query params**: Ninguno.
 - **Body**:
   | Campo | Tipo | Obligatorio | Restricciones |
   | --- | --- | :---: | --- |
-  | `routineId` | `number` | Sí | Entero positivo (rutina existente). |
+  | `routineId` | `number` | Sí | Entero positivo (rutina existente perteneciente al instructor autenticado). |
   | `exerciseId` | `number` | Sí | Entero positivo (ejercicio existente). |
   | `order` | `number \| null` | No | Entero `>= 0`. |
   | `reps` | `number \| null` | No | Entero `>= 0`. |
   | `sets` | `number \| null` | No | Entero `>= 0`. |
   | `weight` | `number \| null` | No | Número `>= 0`. |
   | `notes` | `string \| null` | No | Máximo 500 caracteres. |
-  | `instructorId` | `number` | Ver nota 4.14 | Requerido por el controlador actual para verificar autoría de la rutina. |
 - **Respuestas**:
   - **`201 Created`**: objeto `RoutineExercise` creado.
-  - **`400 Bad Request`**: error de validación Zod o `instructorId` faltante.
-  - **`401 Unauthorized`**: el instructor indicado no es propietario de la rutina (`No sos propietario de la rutina`).
-  - **`404 Not Found`**: rutina o ejercicio no encontrados.
+  - **`400 Bad Request`**: error de validación Zod.
+  - **`403 Forbidden`**: `No tienes permiso para modificar esta rutina`.
+  - **`404 Not Found`**: instructor, rutina o ejercicio no encontrados.
+  - **`409 Conflict`**: `El ejercicio ya forma parte de la rutina`.
 
 ---
 
 #### `PATCH /api/routineExercise/:id`
 
 - **Método y ruta**: `PATCH /api/routineExercise/:id`
-- **Descripción**: Actualiza parcialmente un ejercicio dentro de una rutina (series, repeticiones, peso, orden, notas, etc.).
-- **Autenticación / roles**: Requiere token. Roles en ruta: `ADMIN`, `INSTRUCTOR` *(ver nota de implementación al inicio de la sección 4.14)*.
+- **Descripción**: Actualiza parcialmente un ejercicio dentro de una rutina (series, repeticiones, peso, orden, notas). Solo puede ejecutarlo el instructor propietario de la rutina.
+- **Autenticación / roles**: Requiere token. Rol: `INSTRUCTOR` *(solo propietario de la rutina)*.
 - **Parámetros de ruta**:
   - `:id` (`number`): ID entero positivo del registro `RoutineExercise`.
 - **Query params**: Ninguno.
-- **Body**: campos opcionales (`routineId`, `exerciseId`, `order`, `reps`, `sets`, `weight`, `notes`) + `instructorId` según nota de la sección 4.14.
+- **Body**: campos opcionales (`order`, `reps`, `sets`, `weight`, `notes`).
 - **Respuestas**:
   - **`200 OK`**: objeto `RoutineExercise` actualizado.
-  - **`400 Bad Request`**: error de validación Zod o `instructorId` faltante.
-  - **`401 Unauthorized`**: el instructor no es propietario de la rutina.
-  - **`404 Not Found`**: `RoutineExercise con ID X no encontrado`.
+  - **`400 Bad Request`**: `:id` inválido o error de validación Zod.
+  - **`403 Forbidden`**: `No tienes permiso para modificar esta rutina`.
+  - **`404 Not Found`**: `RoutineExercise con ID X no encontrado` o instructor no encontrado.
 
 ---
 
 #### `DELETE /api/routineExercise/:id`
 
 - **Método y ruta**: `DELETE /api/routineExercise/:id`
-- **Descripción**: Elimina lógicamente un ejercicio de una rutina.
-- **Autenticación / roles**: Requiere token. Roles en ruta: `ADMIN`, `INSTRUCTOR` *(ver nota de implementación al inicio de la sección 4.14)*.
+- **Descripción**: Elimina lógicamente un ejercicio de una rutina. Solo puede ejecutarlo el instructor propietario de la rutina.
+- **Autenticación / roles**: Requiere token. Rol: `INSTRUCTOR` *(solo propietario de la rutina)*.
 - **Parámetros de ruta**:
   - `:id` (`number`): ID entero positivo del registro `RoutineExercise`.
 - **Query params**: Ninguno.
-- **Body**: requiere `instructorId` en el body según la nota de la sección 4.14.
+- **Body**: Ninguno.
 - **Respuestas**:
   - **`204 No Content`**: sin cuerpo.
-  - **`400 Bad Request`**: `:id` inválido o `instructorId` faltante.
-  - **`401 Unauthorized`**: el instructor no es propietario de la rutina.
-  - **`404 Not Found`**: `RoutineExercise con ID X no encontrado`.
+  - **`400 Bad Request`**: `:id` inválido.
+  - **`403 Forbidden`**: `No tienes permiso para eliminar ejercicios de esta rutina`.
+  - **`404 Not Found`**: `RoutineExercise con ID X no encontrado` o instructor no encontrado.

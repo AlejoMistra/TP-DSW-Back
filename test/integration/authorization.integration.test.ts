@@ -283,9 +283,37 @@ describe('Authorization & authentication middleware — mocked Prisma', () => {
       expect(res.status).toBe(200);
       expect(Array.isArray(res.body)).toBe(true);
     });
+    it('cannot spoof another instructor via req.body.instructorId on POST /api/routineExercise', async () => {
+      prismaMock.instructor.findFirst.mockResolvedValue({
+        id: 20,
+        userId: 2,
+      } as any);
+      prismaMock.routine.findFirst.mockResolvedValue({
+        id: 10,
+        instructorId: 99,
+        deletedAt: null,
+      } as any);
+
+      const res = await request
+        .post('/api/routineExercise')
+        .set(authHeader(instructorToken))
+        .send({ routineId: 10, exerciseId: 5, instructorId: 99 });
+
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+    });
   });
 
   describe('ADMIN role', () => {
+    it('is forbidden from POST /api/routineExercise (INSTRUCTOR owner only)', async () => {
+      const res = await request
+        .post('/api/routineExercise')
+        .set(authHeader(adminToken))
+        .send({ routineId: 10, exerciseId: 5 });
+
+      expect(res.status).toBe(403);
+      expect(res.body.code).toBe('FORBIDDEN');
+    });
     it('can GET /api/users', async () => {
       prismaMock.user.findMany.mockResolvedValue([]);
 

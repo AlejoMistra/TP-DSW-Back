@@ -10,6 +10,7 @@ import { ClassSessionService } from '../modules/classSession/classSession.servic
 import { ClassSessionController } from '../modules/classSession/classSession.controller.js';
 import { ClassBookingRepository } from '../modules/classBooking/classBooking.repository.js';
 import { RoutineExerciseRepository } from '../modules/routineExercise/routineExercise.repository.js';
+import { RoutineExerciseService } from '../modules/routineExercise/routineExercise.service.js';
 import { RoutineRepository } from '../modules/routine/routine.repository.js';
 import { RoutineService } from '../modules/routine/routine.service.js';
 import { ClassBookingService } from '../modules/classBooking/classBooking.service.js';
@@ -75,6 +76,10 @@ export const classSessionController = new ClassSessionController(
 // Class Booking
 export const classBookingRepository = new ClassBookingRepository();
 export const routineExerciseRepository = new RoutineExerciseRepository();
+export const routineExerciseService = new RoutineExerciseService(
+  routineExerciseRepository,
+  instructorRepository,
+);
 export const routineRepository = new RoutineRepository();
 export const routineService = new RoutineService(
   routineRepository,
