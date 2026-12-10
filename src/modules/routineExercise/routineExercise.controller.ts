@@ -1,13 +1,10 @@
 import { Request, Response, NextFunction } from 'express';
-import { routineExerciseRepository } from '../../shared/instances.js';
-import { RoutineExerciseService } from './routineExercise.service.js';
+import { routineExerciseService } from '../../shared/instances.js';
 import type {
   CreateRoutineExerciseInput,
   UpdateRoutineExerciseInput,
 } from './routineExercise.schemas.js';
-import { BadRequestError } from '../../utils/errors.js';
-
-const service = new RoutineExerciseService(routineExerciseRepository);
+import { BadRequestError, UnauthorizedError } from '../../utils/errors.js';
 
 function getIdFromReq(req: Request): number | null {
   const validatedParams = req.validated?.params as { id?: number } | undefined;
@@ -17,23 +14,11 @@ function getIdFromReq(req: Request): number | null {
   return Number(id);
 }
 
-function getInstructorUserFromReq(req: Request) {
-  const userFromReq = (req as any).user as
-    | { id?: number; role?: string }
-    | undefined;
-  if (userFromReq?.id)
-    return {
-      id: Number(userFromReq.id),
-      role: userFromReq.role ?? 'instructor',
-    };
-
-  const instr =
-    (req.validated?.body as any)?.instructorId ??
-    req.body?.instructorId ??
-    undefined;
-  const instructorId = instr !== undefined ? Number(instr) : NaN;
-  if (!Number.isFinite(instructorId)) return null;
-  return { id: instructorId, role: 'instructor' as const };
+function getAuthUser(req: Request) {
+  if (!req.user) {
+    throw new UnauthorizedError('Usuario no autenticado');
+  }
+  return req.user;
 }
 
 export const findAll = async (
@@ -48,7 +33,7 @@ export const findAll = async (
     const page = req.query.page ? Number(req.query.page) : undefined;
     const limit = req.query.limit ? Number(req.query.limit) : undefined;
 
-    const items = await service.findAll(routineId, page, limit);
+    const items = await routineExerciseService.findAll(routineId, page, limit);
     res.status(200).json(items);
   } catch (err) {
     next(err);
@@ -66,7 +51,7 @@ export const findOne = async (
       throw new BadRequestError('ID inválido');
     }
 
-    const item = await service.findOne(id);
+    const item = await routineExerciseService.findOne(id);
     res.status(200).json(item);
   } catch (err) {
     next(err);
@@ -88,7 +73,7 @@ export const findByRoutine = async (
       throw new BadRequestError('Routine ID inválido');
     }
 
-    const items = await service.findByRoutine(Number(routineId));
+    const items = await routineExerciseService.findByRoutine(Number(routineId));
     res.status(200).json(items);
   } catch (err) {
     next(err);
@@ -101,16 +86,10 @@ export const create = async (
   next: NextFunction,
 ) => {
   try {
-    const body = (req.validated?.body ??
-      req.body) as CreateRoutineExerciseInput & { instructorId?: number };
-    const user = getInstructorUserFromReq(req);
-    if (!user) {
-      throw new BadRequestError(
-        'InstructorId obligatorio en el body mientras no haya auth',
-      );
-    }
+    const body = (req.validated?.body ?? req.body) as CreateRoutineExerciseInput;
+    const user = getAuthUser(req);
 
-    const created = await service.create(body, user);
+    const created = await routineExerciseService.create(body, user);
     res.status(201).json(created);
   } catch (err) {
     next(err);
@@ -129,15 +108,10 @@ export const update = async (
     }
 
     const payload = (req.validated?.body ??
-      req.body) as UpdateRoutineExerciseInput & { instructorId?: number };
-    const user = getInstructorUserFromReq(req);
-    if (!user) {
-      throw new BadRequestError(
-        'InstructorId obligatorio en el body mientras no haya auth',
-      );
-    }
+      req.body) as UpdateRoutineExerciseInput;
+    const user = getAuthUser(req);
 
-    const updated = await service.update(id, payload, user);
+    const updated = await routineExerciseService.update(id, payload, user);
     res.status(200).json(updated);
   } catch (err) {
     next(err);
@@ -155,14 +129,9 @@ export const remove = async (
       throw new BadRequestError('ID inválido');
     }
 
-    const user = getInstructorUserFromReq(req);
-    if (!user) {
-      throw new BadRequestError(
-        'InstructorId obligatorio en el body mientras no haya auth',
-      );
-    }
+    const user = getAuthUser(req);
 
-    await service.remove(id, user);
+    await routineExerciseService.remove(id, user);
     res.status(204).send();
   } catch (err) {
     next(err);

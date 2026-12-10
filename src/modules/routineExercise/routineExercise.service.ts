@@ -4,22 +4,35 @@ import {
   type RoutineExerciseResponse,
   RoutineExerciseResponseSchema,
 } from './routineExercise.schemas.js';
-import type { RoutineExercise, Routine } from '../../generated/prisma/client.js';
+import type { RoutineExercise } from '../../generated/prisma/client.js';
 import type { RoutineExerciseRepository } from './routineExercise.repository.js';
-import { NotFoundError, UnauthorizedError } from '../../utils/errors.js';
+import type { InstructorRepository } from '../instructor/instructor.repository.js';
+import {
+  ForbiddenError,
+  NotFoundError,
+  UnauthorizedError,
+} from '../../utils/errors.js';
 import { prisma } from '../../lib/prisma.js';
 
 export class RoutineExerciseService {
-  constructor(private readonly repository: RoutineExerciseRepository) {}
+  constructor(
+    private readonly repository: RoutineExerciseRepository,
+    private readonly instructorRepository: InstructorRepository,
+  ) {}
 
   async findAll(routineId?: number, page?: number, limit?: number) {
-    const items = await this.repository.findAll(routineId ? { routineId } : undefined, page, limit);
+    const items = await this.repository.findAll(
+      routineId ? { routineId } : undefined,
+      page,
+      limit,
+    );
     return items.map((i) => this.toResponse(i));
   }
 
   async findOne(id: number) {
     const re = await this.repository.findOne(id);
-    if (!re) throw new NotFoundError(`RoutineExercise con ID ${id} no encontrado`);
+    if (!re)
+      throw new NotFoundError(`RoutineExercise con ID ${id} no encontrado`);
     return this.toResponse(re);
   }
 
@@ -28,41 +41,99 @@ export class RoutineExerciseService {
     return items.map((i) => this.toResponse(i));
   }
 
-  // userId and role are used to validate permissions (expects req.user)
-  async create(payload: CreateRoutineExerciseInput, user: { id: number; role?: string }) {
-    // permiso: solo instructores
-    if (!user || user.role !== 'instructor') throw new UnauthorizedError('Solo instructores pueden agregar ejercicios a rutinas');
+  async create(
+    payload: CreateRoutineExerciseInput,
+    user: { userId: number; role?: string },
+  ) {
+    if (!user || user.role?.toLowerCase() !== 'instructor') {
+      throw new UnauthorizedError(
+        'Solo instructores pueden agregar ejercicios a rutinas',
+      );
+    }
 
-    // comprobar routine y ownership: sólo instructor propietario puede modificar su rutina
-    const routine = await prisma.routine.findFirst({ where: { id: payload.routineId, deletedAt: null } });
+    const instructor = await this.instructorRepository.findByUserId(
+      user.userId,
+    );
+    if (!instructor) {
+      throw new NotFoundError('Instructor no encontrado');
+    }
+
+    const routine = await prisma.routine.findFirst({
+      where: { id: payload.routineId, deletedAt: null },
+    });
     if (!routine) throw new NotFoundError('Routine no encontrada');
-    if (routine.instructorId !== user.id) throw new UnauthorizedError('No sos propietario de la rutina');
+    if (routine.instructorId !== instructor.id) {
+      throw new ForbiddenError('No tienes permiso para modificar esta rutina');
+    }
 
-    // comprobar exercise existe
-    const exercise = await prisma.exercise.findFirst({ where: { id: payload.exerciseId, deletedAt: null } });
+    const exercise = await prisma.exercise.findFirst({
+      where: { id: payload.exerciseId, deletedAt: null },
+    });
     if (!exercise) throw new NotFoundError('Exercise no encontrado');
 
     const created = await this.repository.create(payload);
     return this.toResponse(created);
   }
 
-  async update(id: number, payload: UpdateRoutineExerciseInput, user: { id: number; role?: string }) {
-    // comprobar existencia y permisos (ownership via routine)
-    const existing = await prisma.routineExercise.findFirst({ where: { id, deletedAt: null }, include: { routine: true } });
-    if (!existing) throw new NotFoundError(`RoutineExercise con ID ${id} no encontrado`);
+  async update(
+    id: number,
+    payload: UpdateRoutineExerciseInput,
+    user: { userId: number; role?: string },
+  ) {
+    if (!user || user.role?.toLowerCase() !== 'instructor') {
+      throw new UnauthorizedError(
+        'Solo instructores pueden modificar ejercicios en rutinas',
+      );
+    }
 
-    if (!user || user.role !== 'instructor') throw new UnauthorizedError('Solo instructores pueden modificar ejercicios en rutinas');
-    if (existing.routine.instructorId !== user.id) throw new UnauthorizedError('No sos propietario de la rutina');
+    const existing = await prisma.routineExercise.findFirst({
+      where: { id, deletedAt: null },
+      include: { routine: true },
+    });
+    if (!existing || existing.routine.deletedAt !== null) {
+      throw new NotFoundError(`RoutineExercise con ID ${id} no encontrado`);
+    }
+
+    const instructor = await this.instructorRepository.findByUserId(
+      user.userId,
+    );
+    if (!instructor) {
+      throw new NotFoundError('Instructor no encontrado');
+    }
+    if (existing.routine.instructorId !== instructor.id) {
+      throw new ForbiddenError('No tienes permiso para modificar esta rutina');
+    }
 
     const updated = await this.repository.update(id, payload);
     return this.toResponse(updated);
   }
 
-  async remove(id: number, user: { id: number; role?: string }) {
-    const existing = await prisma.routineExercise.findFirst({ where: { id, deletedAt: null }, include: { routine: true } });
-    if (!existing) throw new NotFoundError(`RoutineExercise con ID ${id} no encontrado`);
-    if (!user || user.role !== 'instructor') throw new UnauthorizedError('Solo instructores pueden eliminar ejercicios de rutinas');
-    if (existing.routine.instructorId !== user.id) throw new UnauthorizedError('No sos propietario de la rutina');
+  async remove(id: number, user: { userId: number; role?: string }) {
+    if (!user || user.role?.toLowerCase() !== 'instructor') {
+      throw new UnauthorizedError(
+        'Solo instructores pueden eliminar ejercicios de rutinas',
+      );
+    }
+
+    const existing = await prisma.routineExercise.findFirst({
+      where: { id, deletedAt: null },
+      include: { routine: true },
+    });
+    if (!existing || existing.routine.deletedAt !== null) {
+      throw new NotFoundError(`RoutineExercise con ID ${id} no encontrado`);
+    }
+
+    const instructor = await this.instructorRepository.findByUserId(
+      user.userId,
+    );
+    if (!instructor) {
+      throw new NotFoundError('Instructor no encontrado');
+    }
+    if (existing.routine.instructorId !== instructor.id) {
+      throw new ForbiddenError(
+        'No tienes permiso para eliminar ejercicios de esta rutina',
+      );
+    }
 
     await this.repository.remove(id);
   }

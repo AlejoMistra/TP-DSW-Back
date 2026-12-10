@@ -12,8 +12,31 @@ export const BCRYPT_SALT_ROUNDS = 10;
 export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
 export const LOCKOUT_DURATION_MINUTES = 15;
 export const JWT_EXPIRES_IN = '24h';
-export const JWT_SECRET =
-  process.env.JWT_SECRET || 'supersecret_dev_key_change_in_production';
+export const DEV_JWT_SECRET_FALLBACK =
+  'supersecret_dev_key_change_in_production';
+
+export interface JwtEnvConfig {
+  NODE_ENV?: string;
+  JWT_SECRET?: string;
+}
+
+export function getJwtSecret(env: JwtEnvConfig = process.env): string {
+  const rawSecret = env.JWT_SECRET?.trim();
+  const isProduction = env.NODE_ENV === 'production';
+
+  if (isProduction) {
+    if (!rawSecret || rawSecret === DEV_JWT_SECRET_FALLBACK) {
+      throw new Error(
+        'JWT_SECRET is required in production environment and cannot use the development fallback. Configure a secure value in your deployment environment variables.',
+      );
+    }
+    return rawSecret;
+  }
+
+  return rawSecret || DEV_JWT_SECRET_FALLBACK;
+}
+
+export const JWT_SECRET = getJwtSecret();
 
 export const DEFAULT_MEMBER_PASSWORD = 'member123';
 export const DEFAULT_INSTRUCTOR_PASSWORD = 'instructor123';

@@ -35,8 +35,8 @@ routineExerciseRouter.get(
   findByRoutine,
 );
 
-routineExerciseRouter.post('/', authorize(UserRole.ADMIN, UserRole.INSTRUCTOR), validate(CreateRoutineExerciseSchema), create);
+routineExerciseRouter.post('/', authorize(UserRole.INSTRUCTOR), validate(CreateRoutineExerciseSchema), create);
 
-routineExerciseRouter.patch('/:id', authorize(UserRole.ADMIN, UserRole.INSTRUCTOR), validate(UpdateRoutineExerciseSchema), update);
+routineExerciseRouter.patch('/:id', authorize(UserRole.INSTRUCTOR), validate(UpdateRoutineExerciseSchema), update);
 
-routineExerciseRouter.delete('/:id', authorize(UserRole.ADMIN, UserRole.INSTRUCTOR), validate(DeleteRoutineExerciseRequestSchema), remove);
+routineExerciseRouter.delete('/:id', authorize(UserRole.INSTRUCTOR), validate(DeleteRoutineExerciseRequestSchema), remove);
