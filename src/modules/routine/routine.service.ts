@@ -5,7 +5,10 @@ import {
   type RoutineDetailResponse,
   RoutineDetailResponseSchema,
 } from './routine.schemas.js';
-import type { RoutineRepository } from './routine.repository.js';
+import type {
+  RoutineListFilter,
+  RoutineRepository,
+} from './routine.repository.js';
 import type { InstructorRepository } from '../instructor/instructor.repository.js';
 import type { ExerciseRepository } from '../exercise/exercise.repository.js';
 import {
@@ -26,10 +29,11 @@ export class RoutineService {
   async findAll(
     page = 1,
     limit = 10,
+    filter?: RoutineListFilter,
   ): Promise<PaginatedResponse<RoutineResponse | RoutineDetailResponse>> {
     const [routines, total] = await Promise.all([
-      this.repository.findAll(page, limit),
-      this.repository.count(),
+      this.repository.findAll(page, limit, filter),
+      this.repository.count(filter),
     ]);
 
     return {

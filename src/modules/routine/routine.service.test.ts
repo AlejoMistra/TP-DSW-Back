@@ -135,8 +135,27 @@ describe('RoutineService', () => {
       expect(result.totalPages).toBe(1);
       expect(result.items[0].id).toBe(1);
       expect(result.items[1].id).toBe(2);
-      expect(routineRepository.findAll).toHaveBeenCalledWith(1, 10);
-      expect(routineRepository.count).toHaveBeenCalledTimes(1);
+      expect(routineRepository.findAll).toHaveBeenCalledWith(1, 10, undefined);
+      expect(routineRepository.count).toHaveBeenCalledWith(undefined);
+    });
+
+    it('filtra las rutinas por nivel de dificultad cuando se recibe difficulty', async () => {
+      routineRepository.findAll.mockResolvedValue([
+        buildRoutine({ id: 3, name: 'Rutina Inicial', difficulty: 'BEGINNER' }),
+      ]);
+      routineRepository.count.mockResolvedValue(1);
+
+      const result = await service.findAll(1, 10, { difficulty: 'BEGINNER' });
+
+      expect(result.items).toHaveLength(1);
+      expect(result.items[0].difficulty).toBe('BEGINNER');
+      expect(result.total).toBe(1);
+      expect(routineRepository.findAll).toHaveBeenCalledWith(1, 10, {
+        difficulty: 'BEGINNER',
+      });
+      expect(routineRepository.count).toHaveBeenCalledWith({
+        difficulty: 'BEGINNER',
+      });
     });
   });
 
