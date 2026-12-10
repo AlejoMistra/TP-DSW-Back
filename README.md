@@ -1,339 +1,224 @@
-# Backend - Sistema de gestión de gimnasio
+# Backend — Sistema de Gestión de Gimnasio
 
-API REST para administrar socios, membresías, planes, pagos, instructores, ejercicios, rutinas, horarios, sesiones y reservas de clases.
+API REST para la administración integral de un gimnasio: gestión de usuarios, socios, instructores, planes de membresía, membresías, pagos (presenciales y online con Mercado Pago), recordatorios de vencimiento por email, tipos de clase, sesiones individuales y recurrentes, reservas, ejercicios y rutinas de entrenamiento.
 
-## Stack
+> **Documentación completa de la API**: consultar [**`docs/API.md`**](./docs/API.md) para ver el detalle de autenticación, roles, convenciones y la referencia completa de los endpoints disponibles.
 
-- Node.js
-- Express 5
-- TypeScript
-- Prisma ORM
-- MariaDB/MySQL
-- Zod
-- CORS
+---
 
-## Patrones y estructura
+## Stack tecnológico
 
-El proyecto sigue una organización modular por dominio dentro de `src/modules` y una separación por capas:
+- **Runtime y lenguaje**: Node.js (`>= 20.0.0`), TypeScript
+- **Framework HTTP**: Express 5
+- **Base de datos y ORM**: MySQL / MariaDB, Prisma ORM 7 (`@prisma/adapter-mariadb`)
+- **Validación**: Zod + `prisma-zod-generator`
+- **Autenticación y seguridad**: JWT (`jsonwebtoken`), `bcrypt`, CORS, `express-rate-limit`
+- **Integraciones**: Mercado Pago SDK (Checkout Pro + Webhooks), Nodemailer (SMTP con simulación en consola)
+- **Testing**: Vitest + Supertest
 
-- `routes`: define los endpoints HTTP y asocia los middlewares de validación a las acciones del controlador.
-- `controller`: gestiona el flujo de la petición HTTP, recibe los datos validados (`req.validated`), invoca a la capa de servicio y envía la respuesta HTTP con el código de estado correspondiente.
-- `service`: concentra las reglas de negocio, validaciones de dominio, transacciones y coordinación entre repositorios.
-- `repository`: encapsula el acceso a datos y las operaciones contra la base de datos utilizando Prisma Client.
-- `schemas`: define los esquemas de validación de entrada (body, params, query) con Zod y proporciona inferencia de tipos estáticos en TypeScript. Se apoya en `prisma-zod-generator`, que genera automáticamente esquemas base de validación a partir de anotaciones y reglas definidas directamente en `prisma/schema.prisma` (mediante directivas `/// @zod.*` como `@zod.min`, `@zod.email`, `@zod.custom.use`), asegurando coherencia entre el modelo de datos y la validación en capa de aplicación.
+---
 
-Además, se observan estos patrones de soporte:
+## Instalación y ejecución local
 
-- `src/middlewares/validate.middleware.ts`: middleware genérico para validación de requests (body, params, query) con esquemas Zod, inyectando el resultado en `req.validated`.
-- `src/middlewares/errorHandler.middleware.ts`: middleware centralizado de Express para manejo uniforme de errores (`ZodError`, `AppError`, errores de Prisma y errores no controlados), respondiendo con el formato estándar `{ statusCode, code, message, details? }`.
-- `src/utils/errors.ts`: jerarquía de errores personalizados de aplicación (`AppError`, `NotFoundError`, `ConflictError`, `UnauthorizedError`, `BadRequestError`).
-- `src/shared/instances.ts`: composición e inyección manual de dependencias (instanciación de repositorios, servicios y controladores).
-- `src/lib/prisma.ts`: instancia compartida de Prisma Client configurada con `@prisma/adapter-mariadb`.
+Instrucciones para instalar y correr el proyecto desde cero.
 
-## Estructura principal
+### 1. Requisitos previos
 
-```text
-.
-├── prisma/
-│   ├── migrations/
-│   ├── schema.prisma
-│   ├── seed.ts
-│   └── zod-generator.config.json
-├── src/
-│   ├── app.ts
-│   ├── server.ts
-│   ├── generated/
-│   │   ├── prisma/
-│   │   └── zod/
-│   ├── lib/
-│   │   └── prisma.ts
-│   ├── middlewares/
-│   │   ├── authentication.middleware.ts
-│   │   ├── authorization.middleware.ts
-│   │   ├── errorHandler.middleware.ts
-│   │   └── validate.middleware.ts
-│   ├── modules/
-│   │   ├── auth/
-│   │   ├── classBooking/
-│   │   ├── classSchedule/
-│   │   ├── classSession/
-│   │   ├── exercise/
-│   │   ├── instructor/
-│   │   ├── member/
-│   │   ├── membership/
-│   │   ├── membershipPlan/
-│   │   ├── payment/
-│   │   ├── routine/
-│   │   ├── routineExercise/
-│   │   └── user/
-│   ├── shared/
-│   │   ├── common.schemas.ts
-│   │   ├── constants.ts
-│   │   └── instances.ts
-│   └── utils/
-│       ├── errors.ts
-│       ├── errorHandler.ts
-│       ├── stringUtils.ts
-│       └── timeUtils.ts
-├── test/
-│   ├── *.http
-│   ├── helpers/
-│   │   └── auth.helper.ts
-│   ├── integration/
-│   │   ├── auth.integration.test.ts
-│   │   └── authorization.integration.test.ts
-│   └── mocks/
-│       └── prisma.mock.ts
-├── .gitignore
-├── .env.example
-├── README.md
-├── package.json
-├── pnpm-lock.yaml
-├── pnpm-workspace.yaml
-├── prisma.config.ts
-├── tsconfig.json
-└── vitest.config.ts
+- **Node.js `>= 20.0.0`** ([descargar Node.js](https://nodejs.org/))
+- **pnpm** (gestor de paquetes del proyecto). Si no está instalado, puede habilitarse con:
+  ```bash
+  corepack enable
+  # o alternativamente:
+  npm install -g pnpm
+  ```
+- **MySQL o MariaDB** en ejecución de forma local (o una instancia remota como TiDB Cloud).
+
+### 2. Clonar el repositorio e instalar dependencias
+
+```bash
+git clone https://github.com/AlejoMistra/Back-TP-DSW.git
+cd Back-TP-DSW
+pnpm install
 ```
 
-`src/generated/prisma` y `src/generated/zod` se generan con `pnpm db:generate`.
+> `pnpm install` ejecuta automáticamente `prisma generate` al finalizar (`postinstall`).
 
-Cada módulo implementa:
+### 3. Crear la base de datos
 
-- `[dominio].routes.ts`: definición de rutas y middlewares de validación
-- `[dominio].controller.ts`: controladores HTTP
-- `[dominio].service.ts`: lógica de negocio
-- `[dominio].repository.ts`: acceso a datos con Prisma
-- `[dominio].schemas.ts`: esquemas de validación Zod
+Asegurarse de que la base de datos exista en el servidor MySQL/MariaDB local (por defecto `tp_dsw`):
 
-## Instalación y ejecución
+```sql
+CREATE DATABASE tp_dsw;
+```
 
-### Requisitos
+### 4. Configurar variables de entorno
 
-- Node.js 20.19 o superior
-- pnpm
-- Base de datos MariaDB/MySQL disponible
-
-### Variables de entorno
-
-Copiar `.env.example` como `.env` en la raíz y ajustar las credenciales para la instancia local de MariaDB/MySQL. La base de datos indicada (`tp_dsw` por defecto) debe existir. `DATABASE_URL` es utilizada por la CLI de Prisma (`prisma.config.ts`), mientras que las variables `DATABASE_*` individuales son consumidas en tiempo de ejecución por el adaptador `@prisma/adapter-mariadb`.
-
-`JWT_SECRET` tiene un valor de desarrollo en la plantilla; configurar uno propio antes de usar el proyecto fuera de un entorno local.
-
-### Scripts
-
-- `pnpm dev`: compila en modo watch y levanta el servidor
-- `pnpm build`: compila el proyecto TypeScript
-- `pnpm db:migrate`: aplica o genera migraciones de base de datos con Prisma
-- `pnpm db:generate`: genera el cliente de Prisma y esquemas de validación Zod
-- `pnpm db:seed`: ejecuta el seeder para poblar datos iniciales
-- `pnpm test`: ejecuta todos los tests una vez
-- `pnpm test:watch`: ejecuta Vitest en modo interactivo/watch
-- `pnpm test:unit`: ejecuta los tests unitarios ubicados en `src/modules/auth` y `src/modules/user`
-- `pnpm test:integration`: ejecuta los tests de integración ubicados en `test/integration`
-- `pnpm test:coverage`: ejecuta todos los tests y genera el reporte de cobertura
-
-### Puesta en marcha
+Copiar el archivo de plantilla en la raíz del proyecto:
 
 ```bash
 cp .env.example .env
-pnpm install
+```
+
+Editar `.env` con la configuración local. Para ejecutar en desarrollo, lo mínimo necesario es configurar la conexión a la base de datos y `JWT_SECRET`:
+
+```env
+PORT=3000
+NODE_ENV=development
+
+# Opción A: URL completa (recomendado)
+DATABASE_URL="mysql://root:tu_password@localhost:3306/tp_dsw"
+
+# Opción B: Variables individuales (si se usa esta opción, comentar DATABASE_URL)
+# DATABASE_HOST=localhost
+# DATABASE_PORT=3306
+# DATABASE_USER=root
+# DATABASE_PASSWORD=tu_password
+# DATABASE_NAME=tp_dsw
+
+JWT_SECRET="una_clave_secreta_para_desarrollo"
+FRONTEND_URL="http://localhost:5173"
+```
+
+> **Integraciones opcionales**:
+> - **Email (SMTP)**: si no se configuran `SMTP_HOST`, `SMTP_USER` y `SMTP_PASS`, los correos de recordatorio se simulan automáticamente en la consola sin fallar.
+> - **Mercado Pago**: las variables `MERCADO_PAGO_*` solo son necesarias si se desea probar el flujo de Checkout Pro y webhooks. Ver la tabla completa de variables en [`docs/API.md`](./docs/API.md#variables-de-entorno-env).
+
+### 5. Aplicar migraciones y poblar datos iniciales
+
+```bash
+# Generar cliente Prisma y esquemas Zod
 pnpm db:generate
+
+# Crear las tablas aplicando las migraciones
 pnpm db:migrate
+
+# (Opcional, recomendado) Cargar datos de prueba (usuarios, planes, clases y ejercicios)
 pnpm db:seed
-pnpm build
+```
+
+### 6. Ejecutar el servidor
+
+**Modo desarrollo** (recompila y reinicia automáticamente ante cambios):
+
+```bash
 pnpm dev
 ```
 
-El servidor queda disponible en `http://localhost:3000`.
+**Modo producción** (compilación previa + ejecución de `dist/server.js`):
 
-El seeder crea e inicializa users para los tres roles:
-
-| Rol           | Email                       | Contraseña       |
-| ------------- | --------------------------- | ---------------- |
-| Administrador | `admin@gym.com`             | `admin1234`      |
-| Instructor    | `gabrielmartinez@gmail.com` | `instructor1234` |
-| Socio         | `juan.perez@example.com`    | `member1234`     |
-
-Volver a ejecutar `pnpm db:seed` restablece estas credenciales.
-
-## Endpoints disponibles (Falta cambiar algunos PUT por PATCH)
-
-### Generales
-
-- `GET /`
-- `GET /health`
-
-### Auth
-
-- `POST /api/auth/login`
-- `POST /api/auth/activate-account`
-
-### Users
-
-- `GET /api/users`
-- `GET /api/users/:id`
-- `POST /api/users`
-- `PATCH /api/users/:id`
-- `DELETE /api/users/:id`
-
-### Members
-
-- `GET /api/members`
-- `GET /api/members/me`
-- `PATCH /api/members/me`
-- `GET /api/members/with-membership`
-- `GET /api/members/:id`
-- `POST /api/members`
-- `PATCH /api/members/:id`
-- `DELETE /api/members/:id`
-
-### Memberships
-
-- `GET /api/memberships`
-- `GET /api/memberships/me`
-- `GET /api/memberships/member/:memberId`
-- `GET /api/memberships/:id`
-- `POST /api/memberships`
-- `PATCH /api/memberships/:id`
-- `DELETE /api/memberships/:id`
-- `GET /api/memberships/:membershipId/payments`
-- `POST /api/memberships/:membershipId/payments`
-
-### Membership plans
-
-- `GET /api/membership-plans`
-- `GET /api/membership-plans/:id`
-- `POST /api/membership-plans`
-- `PATCH /api/membership-plans/:id`
-- `DELETE /api/membership-plans/:id`
-
-### Payments
-
-- `GET /api/payments`
-- `GET /api/payments/me`
-- `GET /api/payments/:id`
-- `POST /api/payments`
-- `PATCH /api/payments/:id`
-- `DELETE /api/payments/:id`
-
-### Instructors
-
-- `GET /api/instructors`
-- `GET /api/instructors/:id`
-- `POST /api/instructors`
-- `PATCH /api/instructors/:id`
-- `PUT /api/instructors/:id`
-- `DELETE /api/instructors/:id`
-
-### Exercises
-
-- `GET /api/exercises`
-- `GET /api/exercises/:id`
-- `POST /api/exercises`
-- `PATCH /api/exercises/:id`
-- `DELETE /api/exercises/:id`
-
-### Routines
-
-- `GET /api/routines`
-- `GET /api/routines/:id`
-- `POST /api/routines`
-- `PATCH /api/routines/:id`
-- `DELETE /api/routines/:id`
-
-### Routine exercises
-
-- `GET /api/routineExercise`
-- `GET /api/routineExercise/:id`
-- `GET /api/routineExercise/routine/:routineId`
-- `POST /api/routineExercise`
-- `PATCH /api/routineExercise/:id`
-- `DELETE /api/routineExercise/:id`
-
-### Class schedules
-
-- `GET /api/classSchedules`
-- `GET /api/classSchedules/:id`
-- `GET /api/classSchedules/category/:category`
-- `POST /api/classSchedules`
-- `PUT /api/classSchedules/:id`
-- `DELETE /api/classSchedules/:id`
-
-### Class sessions
-
-- `GET /api/classSessions`
-- `GET /api/classSessions/:id`
-- `GET /api/classSessions/instructor/:instructorId`
-- `GET /api/classSessions/schedule/:classScheduleId`
-- `POST /api/classSessions`
-- `PUT /api/classSessions/:id`
-- `DELETE /api/classSessions/:id`
-
-### Class bookings
-
-- `GET /api/classBookings`
-- `GET /api/classBookings/me`
-- `GET /api/classBookings/:id`
-- `POST /api/classBookings`
-- `PATCH /api/classBookings/:id`
-- `PUT /api/classBookings/:id`
-- `DELETE /api/classBookings/:id`
-
-## Despliegue: Render (Backend) + TiDB Cloud (Base de Datos MySQL)
-
-La arquitectura de producción está desacoplada para mayor seguridad y aislamiento:
-- **Base de Datos**: [TiDB Cloud](https://tidbcloud.com) (MySQL Serverless gestionado con cifrado TLS/SSL).
-- **Backend API**: [Render](https://render.com) (Web Service gestionado mediante Blueprint `render.yaml`).
-
----
-
-### Paso 1: Crear la Base de Datos en TiDB Cloud
-
-1. Ingresá a [TiDB Cloud](https://tidbcloud.com) y creá una cuenta gratuita (no requiere tarjeta de crédito).
-2. Hacé clic en **Create Cluster** y seleccioná el tipo **Serverless** (Plan Gratuito).
-3. Elegí la región (ej. `us-east-1` en AWS) y un nombre para tu clúster.
-4. Una vez creado el clúster:
-   - Hacé clic en **Connect**.
-   - En **Connection Type**, seleccioná **General** o **Prisma**.
-   - Generá una contraseña para el usuario `root` (copiala y guardala).
-   - Copiá la URL de conexión segura (`DATABASE_URL`). Tendrá un formato similar a:
-     ```text
-     mysql://<usuario>:<password>@gateway01.<region>.prod.aws.tidbcloud.com:4000/<nombre_bd>?sslaccept=strict
-     ```
-
----
-
-### Paso 2: Desplegar el Backend en Render
-
-El proyecto incluye el archivo `render.yaml` (Blueprint) en la raíz, que automatiza la configuración de comandos y healthchecks.
-
-1. Ingresá a [Render.com](https://render.com) y vinculá tu cuenta de GitHub.
-2. Hacé clic en **New +** -> **Blueprint**.
-3. Seleccioná el repositorio (`TP-DSW-Back`) y la rama `main` (o la rama donde esté el Blueprint).
-4. Render leerá automáticamente `render.yaml` y detectará:
-   - **Build Command**: `pnpm run db:deploy && pnpm run build` *(Aplica las migraciones en TiDB Cloud antes de compilar)*.
-   - **Start Command**: `pnpm run start` *(Inicia `node dist/server.js` rápidamente sin demoras de CLI)*.
-   - **Health Check Path**: `/health`.
-5. En la pantalla de configuración de variables de entorno de Render, completá los valores requeridos:
-   - `DATABASE_URL`: Pegá la URL de conexión obtenida de TiDB Cloud en el Paso 1.
-   - `JWT_SECRET`: Una cadena segura y aleatoria para firmar tokens JWT.
-   - `NODE_ENV`: `production` *(asignada por defecto)*.
-   - `FRONTEND_URL`: La URL pública de tu frontend (ej. `https://mi-front.vercel.app` o lista separada por comas). Es requerida en producción para validar peticiones CORS.
-6. Hacé clic en **Apply**. Render creará y desplegará el servicio web.
-
----
-
-### Paso 3: Poblado inicial de datos (Opcional)
-
-Si deseás inicializar la base de datos remota con los usuarios, planes y clases de prueba:
-
-Podés ejecutar el seeder de forma local apuntando a TiDB Cloud:
 ```bash
-# En tu terminal local, pasando la URL de TiDB Cloud:
-DATABASE_URL="mysql://<user>:<password>@gateway01.<region>.prod.aws.tidbcloud.com:4000/<nombre_bd>?sslaccept=strict" pnpm db:seed
-```
-O bien desde la consola **Shell** del servicio en Render ejecutando:
-```bash
-pnpm db:seed
+pnpm build
+pnpm start
 ```
 
+El servidor quedará disponible en **`http://localhost:3000`** (prefijo de la API: **`http://localhost:3000/api`**).
+
+### 7. Verificar la instalación
+
+Comprobar que el servidor responde correctamente abriendo `http://localhost:3000/health` en el navegador o ejecutando:
+
+```bash
+curl http://localhost:3000/health
+```
+
+Respuesta esperada:
+
+```json
+{ "status": "ok", "uptime": 12.34 }
+```
+
+Si se ejecutó `pnpm db:seed`, se crean usuarios listos para iniciar sesión en `POST /api/auth/login`:
+
+| Rol | Email | Contraseña |
+| --- | --- | --- |
+| `ADMIN` | `admin@gym.com` | `admin1234` |
+| `INSTRUCTOR` | `gabrielmartinez@gmail.com` | `instructor1234` |
+| `MEMBER` | `juan.perez@example.com` | `member1234` |
+
+*(Volver a ejecutar `pnpm db:seed` restablece estas credenciales.)*
+
+---
+
+## Scripts disponibles (`package.json`)
+
+| Script | Descripción |
+| --- | --- |
+| `pnpm dev` | Compila TypeScript en modo watch y reinicia el servidor automáticamente. |
+| `pnpm build` | Ejecuta `prisma generate` y compila TypeScript en `dist/`. |
+| `pnpm start` | Inicia el servidor compilado (`node ./dist/server.js`). |
+| `pnpm start:migrate` | Aplica migraciones pendientes (`prisma migrate deploy`) e inicia el servidor. |
+| `pnpm db:generate` | Genera el cliente Prisma (`src/generated/prisma`) y los esquemas Zod (`src/generated/zod`). |
+| `pnpm db:migrate` | Aplica o crea migraciones de base de datos en desarrollo (`prisma migrate dev`). |
+| `pnpm db:deploy` | Aplica migraciones en entornos productivos (`prisma migrate deploy`). |
+| `pnpm db:seed` | Ejecuta `prisma/seed.ts` para poblar datos iniciales de prueba. |
+| `pnpm test` | Ejecuta toda la suite de pruebas (unitarias e integración) con Vitest. |
+| `pnpm test:watch` | Ejecuta Vitest en modo interactivo/watch. |
+| `pnpm test:unit` | Ejecuta solo los tests unitarios ubicados en `src/`. |
+| `pnpm test:integration` | Ejecuta solo los tests de integración ubicados en `test/integration/`. |
+| `pnpm test:coverage` | Ejecuta todos los tests y genera el reporte de cobertura. |
+
+---
+
+## Documentación de la API
+
+Toda la especificación de la API se encuentra en [**`docs/API.md`**](./docs/API.md), incluyendo:
+
+- Introducción, stack, variables de entorno y convenciones de fechas/paginación/errores.
+- Autenticación JWT, flujo de activación de cuenta (`PRE_AUTH`) y **matriz de permisos por rol** (`ADMIN`, `INSTRUCTOR`, `MEMBER`).
+- Referencia detallada de todos los módulos y endpoints: `auth`, `users`, `members`, `instructors`, `membership-plans`, `memberships`, `payments` (incluyendo Checkout Pro y webhook de Mercado Pago), `classSchedules`, `classSessions`, `classBookings`, `exercises`, `routines` y `routineExercise`.
+
+---
+
+## Arquitectura y estructura del proyecto
+
+El backend sigue una organización modular por dominio dentro de `src/modules/` y una arquitectura en capas:
+
+- **`routes`**: define los endpoints HTTP y encadena los middlewares de autenticación, autorización (`authorize`), rate limiting y validación (`validate`).
+- **`controller`**: recibe los datos validados (`req.validated`), invoca al servicio y devuelve la respuesta HTTP.
+- **`service`**: encapsula la lógica de negocio, transacciones y coordinación entre repositorios.
+- **`repository`**: implementa el acceso a datos con Prisma Client.
+- **`schemas`**: define los esquemas Zod de entrada/salida (apoyándose en los esquemas generados por `prisma-zod-generator`).
+
+```text
+.
+├── docs/
+│   └── API.md                  # Documentación completa de la API REST
+├── prisma/
+│   ├── migrations/             # Migraciones SQL versionadas
+│   ├── schema.prisma           # Modelo de datos y anotaciones @zod
+│   ├── seed.ts                 # Seeder de datos iniciales
+│   └── zod-generator.config.json
+├── src/
+│   ├── app.ts                  # Configuración de Express, CORS, rutas y errorHandler
+│   ├── server.ts               # Arranque HTTP y graceful shutdown
+│   ├── config/                 # Configuración de CORS, Email (SMTP) y Mercado Pago
+│   ├── generated/              # Artefactos generados por Prisma y Zod (pnpm db:generate)
+│   ├── lib/prisma.ts           # Instancia compartida de Prisma Client
+│   ├── middlewares/            # auth, authorization, validate, rateLimit, errorHandler
+│   ├── modules/                # Módulos de dominio (auth, user, member, instructor, etc.)
+│   ├── services/email/         # Servicio y plantillas de correo electrónico
+│   ├── shared/                 # Constantes, paginación, esquemas comunes e instancias
+│   └── utils/                  # Errores personalizados y utilidades
+├── test/
+│   ├── *.http                  # Colecciones de requests HTTP para pruebas manuales
+│   └── integration/            # Tests de integración con Supertest
+├── .env.example
+├── package.json
+├── prisma.config.ts
+├── render.yaml                 # Blueprint de despliegue para Render
+└── vitest.config.ts
+```
+
+---
+
+## Despliegue en producción (Render + TiDB Cloud)
+
+La arquitectura de producción utiliza **TiDB Cloud** (MySQL Serverless con TLS/SSL) y **Render** (Web Service gestionado mediante `render.yaml`):
+
+1. **TiDB Cloud**: crear un clúster Serverless gratuito y copiar la cadena de conexión `DATABASE_URL` con TLS (`?sslaccept=strict`).
+2. **Render**: crear un nuevo **Blueprint** apuntando al repositorio; `render.yaml` configura automáticamente:
+   - **Build Command**: `pnpm run db:deploy && pnpm run build`
+   - **Start Command**: `pnpm run start`
+   - **Health Check Path**: `/health`
+3. **Variables de entorno requeridas en Render**: `DATABASE_URL`, `JWT_SECRET`, `NODE_ENV=production` y `FRONTEND_URL` (URL pública del frontend para CORS; opcionalmente `SMTP_*` y `MERCADO_PAGO_*`).
+4. **Seed inicial (opcional)**: ejecutar `pnpm db:seed` desde la Shell de Render o localmente pasando la `DATABASE_URL` remota.
