@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { routineService } from '../../shared/instances.js';
 import type {
   CreateRoutineInput,
+  ListRoutinesQuery,
   UpdateRoutineInput,
 } from './routine.schemas.js';
 import { BadRequestError, UnauthorizedError } from '../../utils/errors.js';
@@ -22,10 +23,11 @@ function getAuthUser(req: Request) {
 }
 
 export const findAll = async (req: Request, res: Response) => {
-  const query = req.validated?.query as { page?: number; limit?: number } | undefined;
+  const query = req.validated?.query as ListRoutinesQuery | undefined;
   const page = query?.page ?? (req.query.page ? Number(req.query.page) : 1);
   const limit = query?.limit ?? (req.query.limit ? Number(req.query.limit) : 10);
-  const routines = await routineService.findAll(page, limit);
+  const filter = query?.difficulty ? { difficulty: query.difficulty } : undefined;
+  const routines = await routineService.findAll(page, limit, filter);
   res.status(200).json(routines);
 };
 

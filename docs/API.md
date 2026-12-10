@@ -2476,6 +2476,7 @@ Los endpoints de listado paginado aceptan los query params:
 - **Query params**:
   - `page` (`number`, opcional, default `1`): página (`>= 1`).
   - `limit` (`number`, opcional, default `10`): elementos por página (`1`–`100`).
+  - `difficulty` (`string`, opcional): filtra por nivel de dificultad (`BEGINNER` | `INTERMEDIATE` | `ADVANCED`, case-insensitive).
 - **Body**: Ninguno.
 - **Respuestas**:
   - **`200 OK`**:
