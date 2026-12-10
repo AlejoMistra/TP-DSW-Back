@@ -2,7 +2,7 @@
 
 API REST para la administración integral de un gimnasio: gestión de usuarios, socios, instructores, planes de membresía, membresías, pagos (presenciales y online con Mercado Pago), recordatorios de vencimiento por email, tipos de clase, sesiones individuales y recurrentes, reservas, ejercicios y rutinas de entrenamiento.
 
-> **Documentación completa de la API**: consultar [**`docs/API.md`**](./docs/API.md) para ver el detalle de autenticación, roles, convenciones y la referencia completa de los endpoints disponibles.
+> **Documentación del proyecto**: consultar [**`docs/README.md`**](./docs/README.md) para acceder al índice general de documentación, incluyendo la referencia completa de endpoints ([`docs/API.md`](./docs/API.md)), la propuesta y modelo de datos ([`docs/proposal.md`](./docs/proposal.md)), la guía y evidencia de testing ([`docs/TESTING.md`](./docs/TESTING.md)), el seguimiento de metodología ágil y las minutas de reunión.
 
 ---
 
@@ -159,13 +159,14 @@ Si se ejecutó `pnpm db:seed`, se crean usuarios listos para iniciar sesión en 
 
 ---
 
-## Documentación de la API
+## Documentación del proyecto
 
-Toda la especificación de la API se encuentra en [**`docs/API.md`**](./docs/API.md), incluyendo:
+Toda la documentación técnica, funcional y de seguimiento se encuentra centralizada en [**`docs/README.md`**](./docs/README.md):
 
-- Introducción, stack, variables de entorno y convenciones de fechas/paginación/errores.
-- Autenticación JWT, flujo de activación de cuenta (`PRE_AUTH`) y **matriz de permisos por rol** (`ADMIN`, `INSTRUCTOR`, `MEMBER`).
-- Referencia detallada de todos los módulos y endpoints: `auth`, `users`, `members`, `instructors`, `membership-plans`, `memberships`, `payments` (incluyendo Checkout Pro y webhook de Mercado Pago), `classSchedules`, `classSessions`, `classBookings`, `exercises`, `routines` y `routineExercise`.
+- [**`docs/README.md`**](./docs/README.md): índice general, despliegue en producción, metodología ágil (GitHub Projects + Issues + PRs) y enlace a las [minutas de reunión en `TP-DSW`](https://github.com/AlejoMistra/TP-DSW/blob/master/minutas_reunion.md).
+- [**`docs/API.md`**](./docs/API.md): introducción, stack, variables de entorno, convenciones, autenticación JWT (`PRE_AUTH`), **matriz de permisos por rol** (`ADMIN`, `INSTRUCTOR`, `MEMBER`) y referencia detallada de todos los endpoints (`auth`, `users`, `members`, `instructors`, `membership-plans`, `memberships`, `payments`, `classSchedules`, `classSessions`, `classBookings`, `exercises`, `routines` y `routineExercise`).
+- [**`docs/proposal.md`**](./docs/proposal.md): referencia a la propuesta oficial de `TP-DSW`, alcance funcional y diagrama de clases actualizado con `prisma/schema.prisma`.
+- [**`docs/TESTING.md`**](./docs/TESTING.md): estrategia de pruebas (unitarias, integración y `.http`), comandos de ejecución y evidencia de los 207 tests automatizados.
 
 ---
 
@@ -182,7 +183,10 @@ El backend sigue una organización modular por dominio dentro de `src/modules/` 
 ```text
 .
 ├── docs/
-│   └── API.md                  # Documentación completa de la API REST
+│   ├── README.md               # Índice de documentación, metodología y deploy
+│   ├── API.md                  # Documentación completa de la API REST
+│   ├── proposal.md             # Propuesta referenciada a TP-DSW y modelo de datos
+│   └── TESTING.md              # Estrategia, comandos y evidencia de testing
 ├── prisma/
 │   ├── migrations/             # Migraciones SQL versionadas
 │   ├── schema.prisma           # Modelo de datos y anotaciones @zod
@@ -212,6 +216,8 @@ El backend sigue una organización modular por dominio dentro de `src/modules/` 
 ---
 
 ## Despliegue en producción (Render + TiDB Cloud)
+
+- **URL de producción (API)**: [https://back-tp-dsw-whzb.onrender.com](https://back-tp-dsw-whzb.onrender.com) (`GET /health`)
 
 La arquitectura de producción utiliza **TiDB Cloud** (MySQL Serverless con TLS/SSL) y **Render** (Web Service gestionado mediante `render.yaml`):
 
