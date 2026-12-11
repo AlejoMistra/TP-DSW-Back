@@ -95,8 +95,13 @@ describe('Auth flow (login, activation) — mocked Prisma', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(res.body.user.role).toBe('ADMIN');
       expect(res.body.token).toBeTruthy();
+      expect(res.body.user).toBeUndefined();
+      const decoded = jwt.verify(res.body.token, JWT_SECRET) as {
+        userId: number;
+        role: string;
+      };
+      expect(decoded.role).toBe('ADMIN');
     });
 
     it('allows login for PENDING_ACTIVATION user with temporary password', async () => {
@@ -114,8 +119,13 @@ describe('Auth flow (login, activation) — mocked Prisma', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(res.body.user.accountStatus).toBe('PENDING_ACTIVATION');
       expect(res.body.token).toBeTruthy();
+      expect(res.body.user).toBeUndefined();
+      const decoded = jwt.verify(res.body.token, JWT_SECRET) as {
+        userId: number;
+        role: string;
+      };
+      expect(decoded.role).toBe('PRE_AUTH');
     });
 
     it('rejects login with the wrong password and records the failed attempt', async () => {
@@ -161,16 +171,20 @@ describe('Auth flow (login, activation) — mocked Prisma', () => {
       });
 
       expect(res.status).toBe(200);
-      expect(res.body.user.role).toBe('INSTRUCTOR');
+      expect(res.body.token).toBeTruthy();
+      expect(res.body.user).toBeUndefined();
+      const decoded = jwt.verify(res.body.token, JWT_SECRET) as {
+        userId: number;
+        role: string;
+      };
+      expect(decoded.role).toBe('INSTRUCTOR');
     });
   });
 
   describe('POST /auth/activate-account', () => {
-    const validToken = jwt.sign(
-      { userId: 1, role: 'MEMBER' },
-      JWT_SECRET,
-      { expiresIn: '1h' },
-    );
+    const validToken = jwt.sign({ userId: 1, role: 'MEMBER' }, JWT_SECRET, {
+      expiresIn: '1h',
+    });
 
     it('rejects activation if no token is provided', async () => {
       const res = await request.post('/auth/activate-account').send({
@@ -219,7 +233,9 @@ describe('Auth flow (login, activation) — mocked Prisma', () => {
     });
 
     it('rejects activation if the account is already ACTIVE or update fails', async () => {
-      prismaMock.user.update.mockRejectedValue(new Error('Record to update not found'));
+      prismaMock.user.update.mockRejectedValue(
+        new Error('Record to update not found'),
+      );
 
       const res = await request
         .post('/auth/activate-account')

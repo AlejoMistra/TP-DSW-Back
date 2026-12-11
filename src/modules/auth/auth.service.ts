@@ -30,7 +30,6 @@ export interface AuthUserDTO {
 
 export interface AuthResponse {
   token: string;
-  user: AuthUserDTO;
 }
 
 export interface ActivateAccountResponse extends AuthResponse {
@@ -40,15 +39,12 @@ export interface ActivateAccountResponse extends AuthResponse {
 export class AuthService {
   constructor(private readonly authRepository: AuthRepository) {}
 
-  private toAuthUserDTO(
-    user: UserWithIdentity,
-    overrideStatus?: AccountStatus,
-  ): AuthUserDTO {
+  private toAuthUserDTO(user: UserWithIdentity): AuthUserDTO {
     return {
       id: user.id,
       email: user.email,
       role: user.role,
-      accountStatus: overrideStatus ?? user.accountStatus,
+      accountStatus: user.accountStatus,
       memberId: user.member?.id ?? null,
       instructorId: user.instructor?.id ?? null,
     };
@@ -98,7 +94,6 @@ export class AuthService {
 
     return {
       token,
-      user: this.toAuthUserDTO(updatedUser, 'ACTIVE'),
       message: 'Cuenta activada exitosamente. Ya puedes acceder al sistema.',
     };
   }
@@ -113,10 +108,14 @@ export class AuthService {
       throw new UnauthorizedError('Credenciales inválidas');
     }
 
-    // 2. Validar deshabilitado
-    if (!user.isActive || user.deletedAt !== null) {
+    // 2. Validar deshabilitado o suspendido
+    if (
+      !user.isActive ||
+      user.deletedAt !== null ||
+      user.accountStatus === 'SUSPENDED'
+    ) {
       throw new ForbiddenError(
-        'Cuenta deshabilitada, contacta a la administración',
+        'Cuenta deshabilitada o suspendida, contacta a la administración',
       );
     }
 
@@ -173,7 +172,6 @@ export class AuthService {
 
     return {
       token,
-      user: this.toAuthUserDTO(user),
     };
   }
 
