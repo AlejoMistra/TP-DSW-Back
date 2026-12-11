@@ -23,6 +23,16 @@ export class AuthRepository {
     });
   }
 
+  async findByIdWithRelations(id: number): Promise<UserWithIdentity | null> {
+    return prisma.user.findUnique({
+      where: { id },
+      include: {
+        member: true,
+        instructor: true,
+      },
+    });
+  }
+
   async activateUser(
     userId: number,
     passwordHash: string,
