@@ -54,6 +54,7 @@ describe('AuthService', () => {
     vi.clearAllMocks();
     authRepository = {
       findByEmailWithRelations: vi.fn(),
+      findByIdWithRelations: vi.fn(),
       activateUser: vi.fn(),
       recordLoginSuccess: vi.fn(),
       recordFailedLogin: vi.fn(),
@@ -213,6 +214,94 @@ describe('AuthService', () => {
       expect(authRepository.activateUser).toHaveBeenCalledWith(1, 'new-hash');
       expect(authRepository.recordLoginSuccess).toHaveBeenCalledWith(1);
       expect(result.message).toMatch(/activada/);
+    });
+  });
+
+  describe('getCurrentUser', () => {
+    it('returns AuthUserDTO without passwordHash for an ACTIVE user', async () => {
+      authRepository.findByIdWithRelations.mockResolvedValue(
+        buildUser({
+          id: 7,
+          email: 'admin@example.com',
+          role: 'ADMIN',
+          accountStatus: 'ACTIVE',
+          member: null,
+          instructor: null,
+        }),
+      );
+
+      const result = await authService.getCurrentUser(7);
+
+      expect(authRepository.findByIdWithRelations).toHaveBeenCalledWith(7);
+      expect(result).toEqual({
+        id: 7,
+        email: 'admin@example.com',
+        role: 'ADMIN',
+        accountStatus: 'ACTIVE',
+        memberId: null,
+        instructorId: null,
+      });
+      expect(result).not.toHaveProperty('passwordHash');
+    });
+
+    it('returns AuthUserDTO for a PENDING_ACTIVATION user', async () => {
+      authRepository.findByIdWithRelations.mockResolvedValue(
+        buildUser({
+          id: 9,
+          role: 'MEMBER',
+          accountStatus: 'PENDING_ACTIVATION',
+          member: { id: 42 } as never,
+        }),
+      );
+
+      const result = await authService.getCurrentUser(9);
+
+      expect(result).toEqual({
+        id: 9,
+        email: 'member@example.com',
+        role: 'MEMBER',
+        accountStatus: 'PENDING_ACTIVATION',
+        memberId: 42,
+        instructorId: null,
+      });
+    });
+
+    it('throws UnauthorizedError when user is not found', async () => {
+      authRepository.findByIdWithRelations.mockResolvedValue(null);
+
+      await expect(authService.getCurrentUser(999)).rejects.toThrow(
+        UnauthorizedError,
+      );
+    });
+
+    it('throws ForbiddenError when user is disabled', async () => {
+      authRepository.findByIdWithRelations.mockResolvedValue(
+        buildUser({ isActive: false }),
+      );
+
+      await expect(authService.getCurrentUser(1)).rejects.toThrow(
+        ForbiddenError,
+      );
+    });
+
+    it('throws ForbiddenError when user is soft-deleted', async () => {
+      authRepository.findByIdWithRelations.mockResolvedValue(
+        buildUser({ deletedAt: new Date() }),
+      );
+
+      await expect(authService.getCurrentUser(1)).rejects.toThrow(
+        ForbiddenError,
+      );
+    });
+
+    it('throws ForbiddenError when user is SUSPENDED', async () => {
+      authRepository.findByIdWithRelations.mockResolvedValue(
+        buildUser({ accountStatus: 'SUSPENDED' }),
+      );
+
+      await expect(authService.getCurrentUser(1)).rejects.toThrow(
+        ForbiddenError,
+      );
     });
   });
 });

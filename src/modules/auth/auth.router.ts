@@ -7,12 +7,21 @@ import { ActivateAccountSchema, LoginSchema } from './auth.schemas.js';
 
 export const authRouter = Router();
 
-authRouter.use(authLimiter);
+authRouter.post(
+  '/login',
+  authLimiter,
+  validate(LoginSchema),
+  authController.login,
+);
 
-authRouter.post('/login', validate(LoginSchema), authController.login);
+authRouter.get('/me', authenticate, authController.me);
+
 authRouter.post(
   '/activate-account',
+  authLimiter,
   authenticate,
   validate(ActivateAccountSchema),
   authController.activateAccount,
 );
+
+

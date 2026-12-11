@@ -11,6 +11,12 @@ export class AuthController {
     res.status(200).json(result);
   };
 
+  me = async (req: Request, res: Response) => {
+    const userId = req.user!.userId;
+    const user = await this.authService.getCurrentUser(userId);
+    res.status(200).json(user);
+  }
+  
   activateAccount = async (req: Request, res: Response) => {
     const { body } = req.validated!;
     const userId = req.user!.userId;

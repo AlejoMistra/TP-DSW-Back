@@ -1,5 +1,6 @@
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import type { AccountStatus, UserRole } from '../../generated/prisma/enums.js';
 import { AuthRepository, type UserWithIdentity } from './auth.repository.js';
 import { ActivateAccountInput, LoginInput } from './auth.schemas.js';
 import {
@@ -18,16 +19,18 @@ import {
   PRE_AUTH_ROLE,
 } from '../../shared/constants.js';
 
+export interface AuthUserDTO {
+  id: number;
+  email: string;
+  role: UserRole;
+  accountStatus: AccountStatus;
+  memberId: number | null;
+  instructorId: number | null;
+}
+
 export interface AuthResponse {
   token: string;
-  user: {
-    id: number;
-    email: string;
-    role: string;
-    accountStatus: string;
-    memberId: number | null;
-    instructorId: number | null;
-  };
+  user: AuthUserDTO;
 }
 
 export interface ActivateAccountResponse extends AuthResponse {
@@ -36,6 +39,20 @@ export interface ActivateAccountResponse extends AuthResponse {
 
 export class AuthService {
   constructor(private readonly authRepository: AuthRepository) {}
+
+  private toAuthUserDTO(
+    user: UserWithIdentity,
+    overrideStatus?: AccountStatus,
+  ): AuthUserDTO {
+    return {
+      id: user.id,
+      email: user.email,
+      role: user.role,
+      accountStatus: overrideStatus ?? user.accountStatus,
+      memberId: user.member?.id ?? null,
+      instructorId: user.instructor?.id ?? null,
+    };
+  }
 
   async activateAccount(
     userId: number,
@@ -81,14 +98,7 @@ export class AuthService {
 
     return {
       token,
-      user: {
-        id: updatedUser.id,
-        email: updatedUser.email,
-        role: updatedUser.role,
-        accountStatus: 'ACTIVE',
-        memberId: updatedUser.member?.id ?? null,
-        instructorId: updatedUser.instructor?.id ?? null,
-      },
+      user: this.toAuthUserDTO(updatedUser, 'ACTIVE'),
       message: 'Cuenta activada exitosamente. Ya puedes acceder al sistema.',
     };
   }
@@ -163,14 +173,27 @@ export class AuthService {
 
     return {
       token,
-      user: {
-        id: user.id,
-        email: user.email,
-        role: user.role,
-        accountStatus: user.accountStatus,
-        memberId: user.member?.id ?? null,
-        instructorId: user.instructor?.id ?? null,
-      },
+      user: this.toAuthUserDTO(user),
     };
+  }
+
+  async getCurrentUser(userId: number): Promise<AuthUserDTO> {
+    const user = await this.authRepository.findByIdWithRelations(userId);
+
+    if (!user) {
+      throw new UnauthorizedError('Usuario no encontrado o sesión inválida');
+    }
+
+    if (
+      !user.isActive ||
+      user.deletedAt !== null ||
+      user.accountStatus === 'SUSPENDED'
+    ) {
+      throw new ForbiddenError(
+        'Cuenta deshabilitada o suspendida, contacta a la administración',
+      );
+    }
+
+    return this.toAuthUserDTO(user);
   }
 }

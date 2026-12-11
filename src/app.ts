@@ -33,6 +33,7 @@ const availableEndpoints = {
   '/': 'GET: Resumen de la API',
   '/health': 'GET: Verificar el estado del servidor',
   '/api/auth/login': 'POST: Iniciar sesión',
+  '/api/auth/me': 'GET: Obtener usuario autenticado actual',
   '/api/auth/activate-account':
     'POST: Activar cuenta con verificación de identidad',
   '/api/users': 'GET: Obtener usuarios | POST: Crear usuario',
